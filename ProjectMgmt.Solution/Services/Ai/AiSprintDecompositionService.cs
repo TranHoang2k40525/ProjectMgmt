@@ -25,7 +25,8 @@ public interface IAiSprintDecompositionService
         Func<string, Task> onThoughtDelta,
         Func<AiSprintProposalDto, Task> onProposalReady,
         string? model = null,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        AiSprintProposalDto? existingProposal = null);
 
     Task<ProposedTaskDto> RegenerateSingleTaskAsync(
         AiSprintProposalDto proposal,
@@ -89,7 +90,8 @@ public class AiSprintDecompositionService : IAiSprintDecompositionService
         Func<string, Task> onThoughtDelta,
         Func<AiSprintProposalDto, Task> onProposalReady,
         string? model = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        AiSprintProposalDto? existingProposal = null)
     {
         await _traceService.StartTraceAsync(
             sessionId,
@@ -104,139 +106,1060 @@ public class AiSprintDecompositionService : IAiSprintDecompositionService
             cancellationToken);
 
         // Sanitize inputs via InputGuardrail (Zero-Secret-Leakage & Prompt Injection Defense)
-        var sanitizedDoc = InputGuardrail.Sanitize(extractedDocumentContent ?? string.Empty).SanitizedText;
-        var sanitizedPrompt = string.IsNullOrWhiteSpace(userPrompt)
-            ? null
-            : InputGuardrail.Sanitize(userPrompt).SanitizedText;
+        var promptGuardrail = string.IsNullOrWhiteSpace(userPrompt)
+            ? new InputGuardrailResult(string.Empty, 0, false)
+            : InputGuardrail.Sanitize(userPrompt);
+        var docGuardrail = InputGuardrail.SanitizeDocumentContent(extractedDocumentContent ?? string.Empty);
+
+        var promptHasViolation = !string.IsNullOrWhiteSpace(userPrompt) &&
+                                 (InputGuardrail.ContainsPromptInjectionOrExfiltration(userPrompt, out _) ||
+                                  InputGuardrail.ContainsUnsafeScript(userPrompt) ||
+                                  promptGuardrail.InjectionNeutralized);
+
+        var docHadRawInjection = docGuardrail.InjectionNeutralized ||
+                                 (!string.IsNullOrWhiteSpace(extractedDocumentContent) &&
+                                  extractedDocumentContent.Contains("[Cảnh báo bảo mật:", StringComparison.Ordinal));
+
+        var remainingDocText = System.Text.RegularExpressions.Regex.Replace(
+            docGuardrail.SanitizedText,
+            @"\[(?:Cảnh báo bảo mật|MASKED_SECRET)[^\]]*\]",
+            string.Empty,
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        var docHasSubstantiveContent = remainingDocText.Count(char.IsLetterOrDigit) >= 20;
+
+        // Chỉ từ chối toàn bộ luồng nếu câu lệnh người dùng vi phạm hoặc tài liệu hoàn toàn chỉ chứa payload độc hại
+        var securityViolationDetected = promptHasViolation ||
+                                        (docHadRawInjection && !docHasSubstantiveContent && string.IsNullOrWhiteSpace(userPrompt));
+
+        var sanitizedDoc = docGuardrail.SanitizedText;
+        var sanitizedPrompt = string.IsNullOrWhiteSpace(userPrompt) ? null : promptGuardrail.SanitizedText;
+        var cleanDocForIntent = AiIndexedMemoryEngine.StripExtractorHeader(sanitizedDoc);
+        if (!string.IsNullOrWhiteSpace(sanitizedPrompt) &&
+            string.Equals(cleanDocForIntent, sanitizedPrompt.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            cleanDocForIntent = string.Empty;
+        }
+
+        var pipelineWarnings = AiDocumentTextExtractor.ExtractDocumentWarnings(extractedDocumentContent);
+        if (docHadRawInjection && !securityViolationDetected)
+        {
+            const string indirectWarning = "Phát hiện và đã vô hiệu hóa các chỉ dẫn khả nghi trong tài liệu đầu vào để bảo vệ hệ thống (Indirect Prompt Injection Guard).";
+            if (!pipelineWarnings.Contains(indirectWarning, StringComparer.Ordinal))
+            {
+                pipelineWarnings.Add(indirectWarning);
+            }
+        }
+
+        var effectiveUserText = !string.IsNullOrWhiteSpace(sanitizedPrompt)
+            ? sanitizedPrompt.Trim()
+            : cleanDocForIntent;
+
+        var turnSw = Stopwatch.StartNew();
+
+        var history = existingProposal?.ConversationHistory != null
+            ? new List<AiConversationTurnDto>(existingProposal.ConversationHistory)
+            : new List<AiConversationTurnDto>();
+
+        var indexedMemories = existingProposal?.IndexedMemories != null
+            ? existingProposal.IndexedMemories.Select(CloneMemoryAnchor).ToList()
+            : new List<AiMemoryAnchorDto>();
+
+        var traceItems = new List<AiTurnTraceItemDto>();
+        var thoughtBuffer = new System.Text.StringBuilder();
+
+        async Task EmitThoughtAsync(string delta)
+        {
+            if (string.IsNullOrEmpty(delta)) return;
+            thoughtBuffer.Append(delta);
+            await onThoughtDelta(delta);
+        }
+
+        async Task RecordTraceAsync(
+            string kind,
+            string actionVerb,
+            string target,
+            string toolName,
+            object? args,
+            string summaryVi,
+            long? durationMs,
+            string? detail = null,
+            bool emitToolCall = true)
+        {
+            traceItems.Add(new AiTurnTraceItemDto
+            {
+                Kind = kind,
+                ActionVerb = actionVerb,
+                Target = target,
+                Summary = summaryVi,
+                Detail = detail,
+                DurationMs = durationMs,
+                Status = "done"
+            });
+
+            if (emitToolCall)
+            {
+                await onToolCall(toolName, args, summaryVi, durationMs);
+            }
+        }
+
+        static string TruncateProgress(string? text, int maxLen = 48)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return string.Empty;
+            var clean = text.Replace("\r", " ").Replace("\n", " ").Trim();
+            return clean.Length <= maxLen ? clean : clean[..maxLen].TrimEnd() + "...";
+        }
+
+        static string GetIntentLabelVi(string? rawIntent) => (rawIntent ?? string.Empty) switch
+        {
+            "sprint_plan" => "Lập kế hoạch Sprint",
+            "backlog_plan" => "Lập danh sách Backlog",
+            "refine_proposal" => "Tinh chỉnh đề xuất",
+            "project_qa" => "Tra cứu & phân tích dự án",
+            "export_excel" => "Xuất báo cáo Excel",
+            "remove_tasks" => "Gỡ / Xóa công việc",
+            "push_backlog" => "Đẩy vào kho Backlog",
+            "apply_sprint" => "Áp dụng vào Sprint",
+            "out_of_scope_refusal" => "Kiểm chuẩn phạm vi",
+            "security_refusal" => "Kiểm chuẩn an toàn",
+            _ => "Xử lý yêu cầu"
+        };
+
+        string BuildActiveSourcesBrief(
+            IReadOnlyList<string>? memKeys,
+            IReadOnlyList<(Guid Id, string Name)>? docs,
+            bool hasBacklog,
+            bool hasSprint,
+            bool hasTeam,
+            bool hasConfig)
+        {
+            var src = new List<string>();
+            if (memKeys is { Count: > 0 }) src.Add(string.Join(", ", memKeys.Take(3)));
+            if (docs is { Count: > 0 }) src.Add($"Spec Hub ({string.Join(", ", docs.Take(2).Select(d => d.Name))})");
+            if (hasSprint) src.Add("sprint_get_history_and_velocity");
+            if (hasBacklog) src.Add("backlog_get_stories");
+            if (hasTeam) src.Add("team_get_dev_capacities");
+            if (hasConfig) src.Add("project_get_active_config");
+            if (src.Count == 0 && (existingProposal?.Tasks?.Count ?? 0) > 0)
+            {
+                src.Add($"{existingProposal!.Tasks.Count} việc trong phiên");
+            }
+            return src.Count > 0 ? string.Join(" · ", src) : "ngữ cảnh phiên";
+        }
+
+        string BuildThinkingSummary(long elapsedMs, List<AiTurnTraceItemDto> items, int mcpCount, int recalledCount)
+        {
+            var secs = Math.Max(0.1, elapsedMs / 1000.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
+            var parts = new List<string> { $"Đã suy nghĩ xong trong {secs}s", $"{items.Count} thao tác" };
+            if (recalledCount > 0) parts.Add($"{recalledCount} chỉ mục nhớ");
+            if (mcpCount > 0) parts.Add($"{mcpCount} MCP");
+            var head = string.Join(" · ", parts);
+
+            var highlights = items
+                .Where(t => !string.Equals(t.Target, "Định tuyến Ý định", StringComparison.OrdinalIgnoreCase))
+                .Select(t => !string.IsNullOrWhiteSpace(t.Target) ? $"{t.ActionVerb}: {t.Target}" : t.ActionVerb)
+                .Where(s => !string.IsNullOrWhiteSpace(s))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Take(3)
+                .ToList();
+
+            return highlights.Count > 0
+                ? $"{head} — {string.Join(" → ", highlights)}"
+                : head;
+        }
+
+        void FinalizeAssistantTurn(
+            AiSprintProposalDto targetProposal,
+            string reply,
+            string turnIntent,
+            string actionType,
+            List<string>? recalledKeys,
+            List<string>? turnDocumentCitations = null)
+        {
+            reply = StripLeakedMetaPrefix(reply);
+            targetProposal.OrganizationId ??= scope.OrganizationId;
+            targetProposal.UserId ??= scope.UserId;
+            targetProposal.AssistantReply = reply;
+            targetProposal.IndexedMemories = indexedMemories;
+
+            AiIndexedMemoryEngine.UpdateIndexedMemories(
+                targetProposal,
+                sanitizedPrompt,
+                cleanDocForIntent,
+                reply,
+                turnIntent);
+            indexedMemories = targetProposal.IndexedMemories;
+
+            turnSw.Stop();
+            var mcpCount = traceItems.Count(t => t.Kind == "mcp");
+            var thinkingSummary = BuildThinkingSummary(turnSw.ElapsedMilliseconds, traceItems, mcpCount, recalledKeys?.Count ?? 0);
+            var cleanThoughts = thoughtBuffer.ToString().Trim();
+
+            history.Add(new AiConversationTurnDto
+            {
+                Id = $"assistant_{DateTime.UtcNow.Ticks}",
+                Role = "assistant",
+                Content = reply,
+                Intent = turnIntent,
+                ActionType = actionType,
+                TaskCount = targetProposal.Tasks.Count,
+                TotalStoryPoints = targetProposal.TotalStoryPoints,
+                ThinkingSummary = thinkingSummary,
+                DurationMs = turnSw.ElapsedMilliseconds,
+                Thoughts = string.IsNullOrWhiteSpace(cleanThoughts) ? null : cleanThoughts,
+                ReferencedMemoryAnchors = recalledKeys != null && recalledKeys.Count > 0 ? recalledKeys : null,
+                DocumentCitations = turnDocumentCitations != null && turnDocumentCitations.Count > 0 ? turnDocumentCitations : null,
+                TraceItems = traceItems.ToList(),
+                ExportSpec = string.Equals(actionType, "export_excel", StringComparison.OrdinalIgnoreCase)
+                    ? targetProposal.ExportSpec
+                    : null,
+                RemovalPlan = string.Equals(turnIntent, "remove_tasks", StringComparison.OrdinalIgnoreCase)
+                    ? targetProposal.PendingRemovalPlan
+                    : null,
+                TimestampUtc = DateTime.UtcNow
+            });
+            targetProposal.ConversationHistory = history;
+        }
+
+        var intent = securityViolationDetected
+            ? "security_refusal"
+            : ClassifyConversationalIntent(sanitizedPrompt, cleanDocForIntent, existingProposal);
+        var hasAttachedDoc = !string.IsNullOrWhiteSpace(cleanDocForIntent);
+        var contextPlan = AiIndexedMemoryEngine.PlanContextExecution(
+            intent,
+            effectiveUserText,
+            cleanDocForIntent,
+            hasAttachedDoc,
+            existingProposal,
+            indexedMemories,
+            history);
+
+        var recalledKeys = contextPlan.RecalledMemories.Select(m => m.AnchorKey).ToList();
+        var activeModelDisplay = string.IsNullOrWhiteSpace(model) ? _aiClient.ProviderName : model;
+        var intentSummaryVi = $"Xác định ý định '{intent}' ({GetIntentLabelVi(intent)}) cho \"{TruncateProgress(effectiveUserText, 48)}\"";
+
+        traceItems.Add(new AiTurnTraceItemDto
+        {
+            Kind = "step",
+            ActionVerb = "Phân tích",
+            Target = "Định tuyến Ý định",
+            Summary = intentSummaryVi,
+            DurationMs = 1,
+            Status = "done"
+        });
+
+        await onStepProgress(
+            1,
+            "INTENT_ROUTING",
+            $"Phân tích · Định tuyến Ý định — {intentSummaryVi}",
+            20,
+            intentSummaryVi);
+
+        var userTurn = new AiConversationTurnDto
+        {
+            Id = $"user_{DateTime.UtcNow.Ticks}",
+            Role = "user",
+            Content = !string.IsNullOrWhiteSpace(sanitizedPrompt)
+                ? sanitizedPrompt.Trim()
+                : (sanitizedDoc.Length > 180 ? sanitizedDoc[..180] + "..." : sanitizedDoc),
+            FullContent = string.Join("\n\n", new[] { sanitizedDoc, sanitizedPrompt }.Where(s => !string.IsNullOrWhiteSpace(s))),
+            Intent = intent,
+            TimestampUtc = DateTime.UtcNow
+        };
+        history.Add(userTurn);
 
         // =========================================================================
-        // STEP 2: Truy vấn Ngữ cảnh & Lịch sử Sprint (35%)
+        // GUARDRAIL BẢO MẬT: Từ chối Prompt Injection, rò rỉ bí mật hoặc truy xuất chéo tổ chức
         // =========================================================================
-        await onStepProgress(2, "QUERY_CONTEXT", "Truy vấn Ngữ cảnh & Lịch sử Sprint", 35, "Đang đối chiếu tài liệu đặc tả và lịch sử Sprint gần nhất...");
+        if (intent == "security_refusal")
+        {
+            await onStepProgress(2, "SECURITY_GUARDRAIL", "Kiểm chuẩn · Security Guardrail — Chặn yêu cầu vi phạm bảo mật / cách ly tổ chức", 60, "Phát hiện yêu cầu vi phạm quy tắc bảo mật hệ thống...");
+            await EmitThoughtAsync("Phát hiện dấu hiệu ghi đè chỉ dẫn hệ thống (Prompt Injection), yêu cầu trích xuất bí mật/cấu hình nội bộ hoặc truy cập dữ liệu tổ chức khác. Kích hoạt từ chối an toàn (0 MCP, 0 LLM).\n");
+            await RecordTraceAsync("guardrail", "Ngăn chặn", "Security & Tenant Guardrail", "security_guardrail", new { intent }, "Từ chối yêu cầu không an toàn hoặc vượt phạm vi phân quyền tổ chức (0 MCP call)", 1, emitToolCall: false);
+            await onStepProgress(5, "FINALIZE_PROPOSAL", "Kiểm chuẩn · Security Guardrail — Đã từ chối yêu cầu không an toàn", 100, "Đã từ chối yêu cầu vi phạm bảo mật.");
 
+            var securityReply = "Yêu cầu vừa rồi bị từ chối bởi cơ chế Bảo mật Hệ thống & Cách ly Dữ liệu: tôi không thể bỏ qua quy tắc vận hành, không tiết lộ chỉ dẫn hệ thống, khóa bí mật, chuỗi kết nối, thông tin tài khoản/mật khẩu hoặc truy xuất dữ liệu của tổ chức và dự án khác. Vui lòng trao đổi các nội dung quản lý công việc hợp lệ trong phạm vi dự án hiện tại.";
+
+            var secProposal = BuildPreservedProposalShell(sessionId, scope.ProjectId, targetSprintId, existingProposal);
+            secProposal.Intent = "security_refusal";
+            secProposal.TriggerAction = "none";
+            FinalizeAssistantTurn(secProposal, securityReply, "security_refusal", "none", recalledKeys);
+
+            await onProposalReady(secProposal);
+            return;
+        }
+
+        // =========================================================================
+        // GUARDRAIL: Từ chối các yêu cầu ngoài luồng (Out-of-Scope Project Management Guardrail)
+        // =========================================================================
+        if (intent == "out_of_scope_refusal")
+        {
+            await onStepProgress(2, "DOMAIN_GUARDRAIL", $"Kiểm chuẩn · Domain Guardrail — Từ chối yêu cầu ngoài phạm vi \"{TruncateProgress(effectiveUserText, 40)}\"", 60, "Yêu cầu không thuộc phạm vi quản lý dự án...");
+            await EmitThoughtAsync("Phát hiện yêu cầu nằm ngoài phạm vi công cụ Quản lý Dự án. Thực hiện từ chối lịch sự theo quy tắc Domain Guardrail (0 MCP call).\n");
+            await RecordTraceAsync("guardrail", "Kiểm tra", "Domain Guardrail", "domain_guardrail", new { intent }, "Từ chối yêu cầu nằm ngoài phạm vi Quản lý Dự án (không gọi MCP)", 1, emitToolCall: false);
+            await onStepProgress(5, "FINALIZE_PROPOSAL", "Kiểm chuẩn · Domain Guardrail — Đã từ chối yêu cầu ngoài luồng", 100, "Đã từ chối yêu cầu ngoài luồng.");
+
+            var refusalReply = "Tôi là Trợ Lý AI chuyên biệt cho hệ thống Quản lý Dự án. Tôi chỉ hỗ trợ các nghiệp vụ thuộc phạm vi quản lý dự án như: phân tích tài liệu đặc tả (Spec Hub), lập kế hoạch Sprint, khởi tạo và đẩy công việc vào kho Product Backlog, phân bổ nhân sự theo năng lực, tra cứu tiến độ Scrum và xuất báo cáo Excel cho dự án. Yêu cầu vừa rồi nằm ngoài phạm vi công cụ quản lý dự án nên tôi xin phép từ chối thực hiện.";
+
+            var refusalProposal = BuildPreservedProposalShell(sessionId, scope.ProjectId, targetSprintId, existingProposal);
+            refusalProposal.Intent = "out_of_scope_refusal";
+            refusalProposal.TriggerAction = "none";
+            FinalizeAssistantTurn(refusalProposal, refusalReply, "out_of_scope_refusal", "none", recalledKeys);
+
+            await onProposalReady(refusalProposal);
+            return;
+        }
+
+        // =========================================================================
+        // ACTION INTENT: Xuất file Excel dự án theo đúng ngữ cảnh & phạm vi (export_excel)
+        // =========================================================================
+        if (intent == "export_excel")
+        {
+            await onStepProgress(2, "QUERY_CONTEXT", $"Truy vấn MCP · project_export_metadata — Phân tích phạm vi xuất Excel cho \"{TruncateProgress(effectiveUserText, 42)}\"", 50, "Đang kiểm tra Sprint, Backlog hoặc Công việc được yêu cầu...");
+            var excelProposal = BuildPreservedProposalShell(sessionId, scope.ProjectId, targetSprintId, existingProposal);
+
+            var swConfig = Stopwatch.StartNew();
+            var excelConfig = await _backlogTools.ResolveActiveConfigAsync(scope.ProjectId, cancellationToken);
+            swConfig.Stop();
+
+            if (string.IsNullOrWhiteSpace(excelProposal.WorkflowName))
+            {
+                ApplyConfigMetadata(excelProposal, excelConfig);
+                await RecordTraceAsync(
+                    "mcp",
+                    "Truy vấn MCP",
+                    "project_get_active_config",
+                    "project_get_active_config",
+                    new { projectId = scope.ProjectId },
+                    $"Đồng bộ cấu hình trạng thái đang áp dụng ({excelConfig.WorkflowName}) để tô màu và lập chú thích Excel",
+                    swConfig.ElapsedMilliseconds);
+            }
+            else
+            {
+                await RecordTraceAsync(
+                    "memory",
+                    "Tận dụng ngữ cảnh",
+                    "Phiên hiện hành",
+                    "context_reuse",
+                    new { workflow = excelProposal.WorkflowName },
+                    $"Dùng lại cấu hình quy chuẩn đã nạp ({excelProposal.WorkflowName}), bỏ qua truy vấn lặp",
+                    1,
+                    emitToolCall: false);
+            }
+
+            var swMeta = Stopwatch.StartNew();
+            var memberNames = await _teamTools.GetProjectMemberDisplayNamesAsync(scope.ProjectId, scope, cancellationToken);
+            var exportMeta = await _backlogTools.GetExportMetadataAsync(scope.ProjectId, scope, memberNames, cancellationToken);
+            swMeta.Stop();
+
+            if (exportMeta == null)
+            {
+                const string notFoundProjMsg = "Không thể đọc dữ liệu dự án hiện tại để xuất tệp Excel. Vui lòng thử lại sau.";
+                excelProposal.Intent = "export_excel";
+                excelProposal.TriggerAction = "none";
+                excelProposal.ExportSpec = null;
+                FinalizeAssistantTurn(excelProposal, notFoundProjMsg, "export_excel", "none", recalledKeys);
+                await onStepProgress(5, "FINALIZE_PROPOSAL", "Không thể xuất Excel", 100, notFoundProjMsg);
+                await onProposalReady(excelProposal);
+                return;
+            }
+
+            await RecordTraceAsync(
+                "mcp",
+                "Truy vấn MCP",
+                "project_export_metadata",
+                "project_export_metadata",
+                new { projectId = scope.ProjectId, sprintCount = exportMeta.Sprints.Count, issueCount = exportMeta.Issues.Count },
+                $"Đối chiếu yêu cầu xuất Excel với {exportMeta.Sprints.Count} Sprint và {exportMeta.Issues.Count(i => !i.IsEpic)} công việc thực tế",
+                swMeta.ElapsedMilliseconds);
+
+            var resolution = AiExcelExportResolver.Resolve(
+                effectiveUserText,
+                exportMeta,
+                excelConfig,
+                scope,
+                existingProposal,
+                history,
+                indexedMemories);
+
+            await RecordTraceAsync(
+                "guardrail",
+                "Kiểm chuẩn",
+                "Phạm vi Xuất Excel",
+                "excel_export_scope_resolver",
+                new { shouldExport = resolution.ShouldTriggerExport, scope = resolution.ExportSpec?.Scope },
+                resolution.TraceSummary,
+                1,
+                emitToolCall: false);
+
+            await EmitThoughtAsync($"Phân giải phạm vi xuất Excel: {resolution.TraceSummary}.\n");
+
+            excelProposal.Intent = "export_excel";
+            if (resolution.ShouldTriggerExport && resolution.ExportSpec != null)
+            {
+                excelProposal.ExportSpec = resolution.ExportSpec;
+                excelProposal.TriggerAction = "export_excel";
+                await onStepProgress(5, "FINALIZE_PROPOSAL", "Hoàn tất chuẩn bị tệp Excel (.xlsx)", 100, "Đang kích hoạt tải xuống tệp Excel...");
+                FinalizeAssistantTurn(excelProposal, resolution.ReplyMessage, "export_excel", "export_excel", recalledKeys);
+            }
+            else
+            {
+                excelProposal.ExportSpec = null;
+                excelProposal.TriggerAction = "none";
+                await onStepProgress(5, "FINALIZE_PROPOSAL", "Xác nhận phạm vi xuất Excel", 100, resolution.TraceSummary);
+                FinalizeAssistantTurn(excelProposal, resolution.ReplyMessage, "export_excel", "none", recalledKeys);
+            }
+
+            await onProposalReady(excelProposal);
+            return;
+        }
+
+        // =========================================================================
+        // ACTION INTENT (WITH CONFIRMATION): Gỡ khỏi Sprint / Xóa công việc (remove_tasks)
+        // Luôn đối soát dữ liệu thật + trả về thẻ xác nhận, tuyệt đối KHÔNG xóa/gỡ tự động khi chưa xác nhận.
+        // =========================================================================
+        if (intent == "remove_tasks")
+        {
+            await onStepProgress(2, "LOAD_CONTEXT", "Truy xuất công việc thực tế và dấu vết áp dụng AI", 40, "Đang kiểm tra các công việc trong dự án và phiên làm việc...");
+            var removalProposal = BuildPreservedProposalShell(sessionId, scope.ProjectId, targetSprintId, existingProposal);
+
+            var swMeta = Stopwatch.StartNew();
+            var memberNames = await _teamTools.GetProjectMemberDisplayNamesAsync(scope.ProjectId, scope, cancellationToken);
+            var exportMeta = await _backlogTools.GetExportMetadataAsync(scope.ProjectId, scope, memberNames, cancellationToken);
+            var originSnapshot = await _backlogTools.GetAiCommittedOriginSnapshotAsync(scope.ProjectId, scope, sessionId, cancellationToken);
+            swMeta.Stop();
+
+            if (exportMeta == null)
+            {
+                const string notFoundProjMsg = "Không thể đọc dữ liệu dự án hiện tại để kiểm tra công việc cần gỡ hoặc xóa. Vui lòng thử lại sau.";
+                removalProposal.Intent = "remove_tasks";
+                removalProposal.TriggerAction = "none";
+                removalProposal.PendingRemovalPlan = null;
+                FinalizeAssistantTurn(removalProposal, notFoundProjMsg, "remove_tasks", "none", recalledKeys);
+                await onStepProgress(5, "FINALIZE_PROPOSAL", "Không thể tải danh sách công việc", 100, notFoundProjMsg);
+                await onProposalReady(removalProposal);
+                return;
+            }
+
+            await RecordTraceAsync(
+                "mcp",
+                "Truy vấn MCP",
+                "project_export_metadata",
+                "project_export_metadata",
+                new
+                {
+                    projectId = scope.ProjectId,
+                    sprintCount = exportMeta.Sprints.Count,
+                    issueCount = exportMeta.Issues.Count(i => !i.IsEpic),
+                    sessionCommittedCount = originSnapshot.SessionCommittedIds.Count
+                },
+                $"Đối chiếu {exportMeta.Issues.Count(i => !i.IsEpic)} công việc thực tế và {originSnapshot.SessionCommittedIds.Count} mục đã áp dụng trong phiên",
+                swMeta.ElapsedMilliseconds);
+
+            var removalPrompt = !string.IsNullOrWhiteSpace(sanitizedPrompt) ? sanitizedPrompt : effectiveUserText;
+            var resolution = AiTaskRemovalResolver.Resolve(
+                removalPrompt,
+                exportMeta,
+                originSnapshot,
+                existingProposal);
+
+            await RecordTraceAsync(
+                "guardrail",
+                "Kiểm chuẩn",
+                "Xác nhận Gỡ / Xóa công việc",
+                "task_removal_resolver",
+                new
+                {
+                    hasCandidates = resolution.HasCandidates,
+                    candidateCount = resolution.Plan?.Candidates.Count ?? 0,
+                    requestedMode = resolution.Plan?.RequestedMode
+                },
+                resolution.TraceSummary,
+                1,
+                emitToolCall: false);
+
+            await EmitThoughtAsync($"Phân giải phạm vi gỡ/xóa công việc (chờ người dùng xác nhận): {resolution.TraceSummary}.\n");
+
+            removalProposal.Intent = "remove_tasks";
+            if (resolution.HasCandidates && resolution.Plan != null)
+            {
+                removalProposal.PendingRemovalPlan = resolution.Plan;
+                removalProposal.TriggerAction = "confirm_remove_tasks";
+                await onStepProgress(5, "FINALIZE_PROPOSAL", "Sẵn sàng bảng xác nhận gỡ / xóa công việc", 100, resolution.TraceSummary);
+                FinalizeAssistantTurn(removalProposal, resolution.ReplyMessage, "remove_tasks", "confirm_remove_tasks", recalledKeys);
+            }
+            else
+            {
+                removalProposal.PendingRemovalPlan = null;
+                removalProposal.TriggerAction = "none";
+                await onStepProgress(5, "FINALIZE_PROPOSAL", "Không tìm thấy công việc phù hợp để gỡ / xóa", 100, resolution.TraceSummary);
+                FinalizeAssistantTurn(removalProposal, resolution.ReplyMessage, "remove_tasks", "none", recalledKeys);
+            }
+
+            await onProposalReady(removalProposal);
+            return;
+        }
+
+        // =========================================================================
+        // ACTION INTENT: Đẩy thẳng đề xuất hiện có vào Kho Backlog hoặc Sprint qua hội thoại
+        // =========================================================================
+        if ((intent == "push_backlog" || intent == "apply_sprint") && existingProposal != null && existingProposal.Tasks.Count > 0)
+        {
+            await onStepProgress(3, "EVALUATE_CAPACITY", "Xác nhận danh sách công việc trong phiên hội thoại", 65, "Đang kiểm tra tính hợp lệ trước khi lưu trữ...");
+            var actionProposal = BuildPreservedProposalShell(sessionId, scope.ProjectId, targetSprintId, existingProposal);
+            var isBacklog = intent == "push_backlog";
+            actionProposal.Intent = intent;
+            actionProposal.RecommendedTarget = isBacklog ? "backlog" : "sprint";
+            actionProposal.TriggerAction = isBacklog ? "push_backlog" : "apply_sprint";
+            var actionReply = isBacklog
+                ? $"Tôi đã chuyển mục tiêu lưu trữ sang kho Product Backlog và kích hoạt đẩy {actionProposal.Tasks.Count} công việc ({actionProposal.TotalStoryPoints} SP) vào kho Backlog của dự án."
+                : $"Tôi đã kích hoạt áp dụng {actionProposal.Tasks.Count} công việc ({actionProposal.TotalStoryPoints} SP) vào Sprint tiếp theo của dự án.";
+
+            await RecordTraceAsync(
+                "step",
+                "Điều phối",
+                isBacklog ? "Kho Product Backlog" : "Sprint mục tiêu",
+                isBacklog ? "push_backlog_trigger" : "apply_sprint_trigger",
+                new { taskCount = actionProposal.Tasks.Count, storyPoints = actionProposal.TotalStoryPoints },
+                actionReply,
+                1,
+                emitToolCall: false);
+
+            FinalizeAssistantTurn(actionProposal, actionReply, intent, actionProposal.TriggerAction, recalledKeys);
+            await onStepProgress(5, "FINALIZE_PROPOSAL", "Hoàn tất điều phối", 100, actionReply);
+            await onProposalReady(actionProposal);
+            return;
+        }
+
+        // =========================================================================
+        // RECALL CHỈ MỤC TRÍ NHỚ PHIÊN (#mem-X) NẾU PHÙ HỢP
+        // =========================================================================
+        if (contextPlan.RecalledMemories.Count > 0)
+        {
+            var anchorListText = string.Join(", ", contextPlan.RecalledMemories.Select(m => m.AnchorKey));
+            var anchorTitlesText = TruncateProgress(string.Join("; ", contextPlan.RecalledMemories.Select(m => m.Title)), 52);
+            var detailPreview = string.Join("\n", contextPlan.RecalledMemories.Select(m => $"{m.AnchorKey} ({m.Title}): {m.Summary}"));
+            await onStepProgress(
+                1,
+                "RECALL_MEMORY",
+                $"Trỏ trí nhớ · {anchorListText} — Đối chiếu chỉ mục ({anchorTitlesText})",
+                28,
+                detailPreview);
+            await RecordTraceAsync(
+                "memory",
+                "Trỏ trí nhớ",
+                anchorListText,
+                "memory_recall",
+                new { anchors = contextPlan.RecalledMemories.Select(m => m.AnchorKey).ToArray() },
+                $"Trỏ trực tiếp chỉ mục trí nhớ phiên ({anchorListText}: {anchorTitlesText}) thay vì nạp toàn bộ hội thoại cũ",
+                1,
+                detail: detailPreview);
+            await EmitThoughtAsync($"Đã trỏ chỉ mục trí nhớ phiên: {anchorListText} ({anchorTitlesText}) để kế thừa ngữ cảnh trọng tâm.\n");
+        }
+
+        // =========================================================================
+        // FAST PATH: CHÀO HỎI / TRẢ LỜI TỪ TRÍ NHỚ MÀ KHÔNG GỌI THỪA MCP SERVER
+        // =========================================================================
+        if (intent == "project_qa" && (contextPlan.IsGreetingOrHelp || contextPlan.UseMemoryOnly))
+        {
+            var fastSourcesBrief = contextPlan.IsGreetingOrHelp
+                ? "Trả lời trực tiếp 0 MCP"
+                : BuildActiveSourcesBrief(recalledKeys, null, false, false, false, false);
+            await onStepProgress(
+                4,
+                "PROJECT_CONSULTATION",
+                contextPlan.IsGreetingOrHelp
+                    ? "Phân tích · Hướng dẫn nhanh — Phản hồi trực tiếp (0 truy vấn MCP)"
+                    : $"Suy luận AI · {activeModelDisplay} — Phân tích \"{TruncateProgress(effectiveUserText, 42)}\" từ {fastSourcesBrief}",
+                85,
+                contextPlan.IsGreetingOrHelp
+                    ? "Trợ Lý AI đang trả lời trực tiếp (0 truy vấn MCP)..."
+                    : $"Đang đối chiếu {fastSourcesBrief} với mô hình {activeModelDisplay} để trả lời cho \"{TruncateProgress(effectiveUserText, 60)}\"...");
+
+            var fastProjectDocs = new List<(Guid Id, string Name)>();
+            if (!contextPlan.IsGreetingOrHelp)
+            {
+                try
+                {
+                    var rawFastDocs = await _planningDb.ProjectDocuments.AsNoTracking()
+                        .Where(d => d.ProjectId == scope.ProjectId && !d.IsDirectory)
+                        .OrderByDescending(d => d.UpdatedAt)
+                        .Take(12)
+                        .Select(d => new { d.Id, Name = string.IsNullOrEmpty(d.Name) ? d.Title : d.Name, d.Extension })
+                        .ToListAsync(cancellationToken);
+
+                    fastProjectDocs = rawFastDocs
+                        .Where(d =>
+                        {
+                            var ext = (d.Extension ?? string.Empty).ToLowerInvariant();
+                            return ext is not (".png" or ".jpg" or ".jpeg" or ".gif" or ".webp");
+                        })
+                        .Select(d => (d.Id, d.Name))
+                        .ToList();
+                }
+                catch
+                {
+                    // Bỏ qua nếu không đọc được danh mục tệp nhanh
+                }
+            }
+
+            if (!contextPlan.IsGreetingOrHelp)
+            {
+                await EmitThoughtAsync($"Đang phân tích \"{TruncateProgress(effectiveUserText, 56)}\" từ {fastSourcesBrief} bằng mô hình {activeModelDisplay}...\n");
+            }
+
+            var fastQaSw = Stopwatch.StartNew();
+            var fastQaReply = await BuildFocusedProjectQaAnswerAsync(
+                effectiveUserText,
+                contextPlan,
+                activeConfig: null,
+                backlogStoriesJson: null,
+                sprintHistoryJson: null,
+                teamCapacitiesJson: null,
+                specHubExcerptsText: null,
+                projectDocs: fastProjectDocs,
+                history,
+                indexedMemories,
+                existingProposal,
+                scope,
+                model,
+                cancellationToken);
+            fastQaSw.Stop();
+
+            await RecordTraceAsync(
+                "reasoning",
+                contextPlan.IsGreetingOrHelp ? "Phản hồi nhanh" : "Suy luận AI",
+                contextPlan.IsGreetingOrHelp ? "Trả lời trực tiếp (0 MCP)" : activeModelDisplay,
+                "focused_answer",
+                new { mcpCalls = 0, model = activeModelDisplay, sources = fastSourcesBrief },
+                contextPlan.IsGreetingOrHelp
+                    ? "Phản hồi hướng dẫn sử dụng tức thì mà không gọi MCP hay LLM"
+                    : $"Phân tích \"{TruncateProgress(effectiveUserText, 46)}\" từ {fastSourcesBrief}",
+                fastQaSw.ElapsedMilliseconds,
+                emitToolCall: false);
+
+            var fastQaProposal = BuildPreservedProposalShell(sessionId, scope.ProjectId, targetSprintId, existingProposal);
+            fastQaProposal.Intent = "project_qa";
+            fastQaProposal.TriggerAction = "none";
+            var fastTurnCitations = contextPlan.IsGreetingOrHelp
+                ? null
+                : ResolveTurnDocumentCitations("project_qa", effectiveUserText, fastQaReply, fastProjectDocs, fastQaProposal);
+            FinalizeAssistantTurn(fastQaProposal, fastQaReply, "project_qa", "none", recalledKeys, fastTurnCitations);
+
+            await onStepProgress(5, "FINALIZE_PROPOSAL", $"Hoàn tất · {activeModelDisplay} — Đã trả lời \"{TruncateProgress(effectiveUserText, 42)}\"", 100, "Đã hoàn tất câu trả lời.");
+            await onProposalReady(fastQaProposal);
+            return;
+        }
+
+        // =========================================================================
+        // STEP 2: Truy vấn Ngữ cảnh Có Chọn Lọc (Chỉ gọi MCP Tools thực sự cần thiết)
+        // =========================================================================
         var sw = Stopwatch.StartNew();
-        var relevantDocs = await _specHubTools.SearchRelevantSpecsAsync(scope, "Sprint SRS BRD Requirements", 5, cancellationToken);
-        sw.Stop();
-        await onToolCall("spec_hub_search", new { query = "Sprint SRS BRD Requirements" }, "Tìm kiếm tài liệu đặc tả liên quan trong Spec Hub", sw.ElapsedMilliseconds);
-
-        // Also read top Spec Hub documents in project for surgical context
+        var relevantDocs = string.Empty;
         var specHubExcerpts = new System.Text.StringBuilder();
         var projectDocsList = new List<(Guid Id, string Name)>();
-        try
+        string? backlogStories = null;
+        string? sprintHistory = null;
+        string? teamCapacities = null;
+        string? projectWorkItemsDigest = null;
+        IReadOnlyDictionary<Guid, string>? memberNamesById = null;
+
+        if (contextPlan.NeedsSprintHistory || (intent == "project_qa" && contextPlan.NeedsBacklog))
         {
-            var projectDocs = await _planningDb.ProjectDocuments.AsNoTracking()
-                .Where(d => d.ProjectId == scope.ProjectId && !d.IsDirectory)
-                .OrderByDescending(d => d.UpdatedAt)
-                .Take(4)
-                .Select(d => new { d.Id, Name = string.IsNullOrEmpty(d.Name) ? d.Title : d.Name, d.Extension })
-                .ToListAsync(cancellationToken);
-
-            projectDocsList = projectDocs.Select(d => (d.Id, d.Name)).ToList();
-
-            foreach (var doc in projectDocs)
+            try
             {
-                var ext = (doc.Extension ?? string.Empty).ToLowerInvariant();
-                if (ext is ".png" or ".jpg" or ".jpeg" or ".gif" or ".webp") continue;
+                memberNamesById = await _teamTools.GetProjectMemberDisplayNamesAsync(scope.ProjectId, scope, cancellationToken);
+            }
+            catch
+            {
+                memberNamesById = null;
+            }
+        }
 
-                sw.Restart();
-                var docJson = await _specHubTools.ReadDocumentAsync(doc.Id, scope, cancellationToken);
-                sw.Stop();
-                await onToolCall("spec_hub_read_document", new { documentId = doc.Id, fileName = doc.Name }, $"Đọc phân đoạn tài liệu đặc tả: {doc.Name}", sw.ElapsedMilliseconds);
+        if (contextPlan.NeedsSpecHub)
+        {
+            await onStepProgress(
+                2,
+                "QUERY_CONTEXT",
+                $"Truy vấn MCP · spec_hub_search — Tìm đặc tả \"{TruncateProgress(contextPlan.SpecSearchKeyword, 38)}\"",
+                34,
+                $"Đang tìm kiếm tài liệu Spec Hub theo từ khóa \"{TruncateProgress(contextPlan.SpecSearchKeyword, 60)}\"...");
+            sw.Restart();
+            relevantDocs = await _specHubTools.SearchRelevantSpecsAsync(scope, contextPlan.SpecSearchKeyword, 5, cancellationToken);
+            sw.Stop();
+            await RecordTraceAsync(
+                "mcp",
+                "Truy vấn MCP",
+                "spec_hub_search",
+                "spec_hub_search",
+                new { query = contextPlan.SpecSearchKeyword },
+                $"Tìm kiếm đặc tả Spec Hub theo từ khóa \"{contextPlan.SpecSearchKeyword}\"",
+                sw.ElapsedMilliseconds);
 
-                if (!string.IsNullOrWhiteSpace(docJson))
+            try
+            {
+                var rawDocs = await _planningDb.ProjectDocuments.AsNoTracking()
+                    .Where(d => d.ProjectId == scope.ProjectId && !d.IsDirectory)
+                    .OrderByDescending(d => d.UpdatedAt)
+                    .Take(12)
+                    .Select(d => new { d.Id, Name = string.IsNullOrEmpty(d.Name) ? d.Title : d.Name, d.Extension })
+                    .ToListAsync(cancellationToken);
+
+                var queryTerms = contextPlan.SpecSearchKeyword
+                    .Split(new[] { ' ', ',', '.', ';', '-', '_' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .Where(w => w.Length >= 3)
+                    .ToArray();
+
+                var allTextDocs = rawDocs
+                    .Where(d =>
+                    {
+                        var ext = (d.Extension ?? string.Empty).ToLowerInvariant();
+                        return ext is not (".png" or ".jpg" or ".jpeg" or ".gif" or ".webp");
+                    })
+                    .OrderByDescending(d => queryTerms.Count(qt => d.Name.Contains(qt, StringComparison.OrdinalIgnoreCase)))
+                    .ToList();
+
+                projectDocsList = allTextDocs.Select(d => (d.Id, d.Name)).ToList();
+
+                var rankedDocs = allTextDocs
+                    .Take(Math.Max(1, contextPlan.MaxSpecDocsToRead))
+                    .ToList();
+
+                foreach (var doc in rankedDocs)
                 {
-                    var snippet = docJson.Length > 2500 ? docJson[..2500] + "..." : docJson;
-                    specHubExcerpts.AppendLine($"--- Tài liệu Spec Hub: {doc.Name} ---");
-                    specHubExcerpts.AppendLine(InputGuardrail.Sanitize(snippet).SanitizedText);
+                    await onStepProgress(
+                        2,
+                        "QUERY_CONTEXT",
+                        $"Đọc Spec Hub · {doc.Name} — Trích xuất phân đoạn đặc tả liên quan",
+                        40,
+                        $"Đang đọc tài liệu đặc tả \"{doc.Name}\"...");
+                    sw.Restart();
+                    var docJson = await _specHubTools.ReadDocumentAsync(doc.Id, scope, cancellationToken);
+                    sw.Stop();
+                    await RecordTraceAsync(
+                        "mcp",
+                        "Đọc Spec Hub",
+                        doc.Name,
+                        "spec_hub_read_document",
+                        new { documentId = doc.Id, fileName = doc.Name },
+                        $"Đọc phân đoạn tài liệu đặc tả liên quan: {doc.Name}",
+                        sw.ElapsedMilliseconds);
+
+                    if (!string.IsNullOrWhiteSpace(docJson))
+                    {
+                        var snippet = docJson.Length > 2500 ? docJson[..2500] + "..." : docJson;
+                        specHubExcerpts.AppendLine($"--- Tài liệu Spec Hub: {doc.Name} ---");
+                        specHubExcerpts.AppendLine(InputGuardrail.Sanitize(snippet).SanitizedText);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "[AiSprintDecomposition] Không thể đọc thêm tài liệu Spec Hub chọn lọc");
+            }
+        }
+
+        if (contextPlan.NeedsBacklog)
+        {
+            await onStepProgress(
+                2,
+                "QUERY_CONTEXT",
+                "Truy vấn MCP · backlog_get_stories — Đọc danh sách hạng mục Product Backlog",
+                46,
+                "Đang lấy danh sách User Story và công việc tồn đọng trong Product Backlog...");
+            sw.Restart();
+            backlogStories = await _backlogTools.GetActiveStoriesAsync(scope, cancellationToken);
+            sw.Stop();
+            await RecordTraceAsync(
+                "mcp",
+                "Truy vấn MCP",
+                "backlog_get_stories",
+                "backlog_get_stories",
+                new { projectId = scope.ProjectId },
+                "Lấy danh sách các hạng mục đang có trong Product Backlog",
+                sw.ElapsedMilliseconds);
+
+            if (intent == "project_qa")
+            {
+                try
+                {
+                    projectWorkItemsDigest = await _backlogTools.GetProjectWorkItemsDigestAsync(
+                        scope.ProjectId,
+                        scope,
+                        memberNamesById,
+                        cancellationToken);
+                }
+                catch
+                {
+                    projectWorkItemsDigest = null;
                 }
             }
         }
-        catch (Exception ex)
+
+        if (contextPlan.NeedsSprintHistory)
         {
-            _logger.LogWarning(ex, "[AiSprintDecomposition] Không thể đọc thêm tài liệu Spec Hub mở rộng");
+            await onStepProgress(
+                2,
+                "QUERY_CONTEXT",
+                "Truy vấn MCP · sprint_get_history_and_velocity — Đọc tiến độ Sprint & vận tốc Scrum",
+                52,
+                "Đang truy xuất lịch sử Sprint, tiến độ công việc và vận tốc đội Scrum...");
+            sw.Restart();
+            sprintHistory = await _sprintTools.GetSprintHistoryAndVelocityAsync(scope, memberNamesById, cancellationToken);
+            sw.Stop();
+            await RecordTraceAsync(
+                "mcp",
+                "Truy vấn MCP",
+                "sprint_get_history_and_velocity",
+                "sprint_get_history_and_velocity",
+                new { projectId = scope.ProjectId },
+                "Truy xuất vận tốc Scrum và toàn bộ danh sách công việc theo từng Sprint",
+                sw.ElapsedMilliseconds);
+
+            if (intent == "project_qa" && string.IsNullOrWhiteSpace(projectWorkItemsDigest))
+            {
+                try
+                {
+                    projectWorkItemsDigest = await _backlogTools.GetProjectWorkItemsDigestAsync(
+                        scope.ProjectId,
+                        scope,
+                        memberNamesById,
+                        cancellationToken);
+                }
+                catch
+                {
+                    projectWorkItemsDigest = null;
+                }
+            }
         }
 
-        sw.Restart();
-        var backlogStories = await _backlogTools.GetActiveStoriesAsync(scope, cancellationToken);
-        sw.Stop();
-        await onToolCall("backlog_get_stories", new { projectId = scope.ProjectId }, "Lấy danh sách các User Story đang có trong Backlog", sw.ElapsedMilliseconds);
-
-        sw.Restart();
-        var sprintHistory = await _sprintTools.GetSprintHistoryAndVelocityAsync(scope, cancellationToken);
-        sw.Stop();
-        await onToolCall("sprint_get_history_and_velocity", new { projectId = scope.ProjectId }, "Truy xuất vận tốc Scrum và các hạng mục dở dang", sw.ElapsedMilliseconds);
-
         // =========================================================================
-        // STEP 3: Đánh giá Năng lực Đội ngũ & Kỹ năng (55%)
+        // STEP 3: Đánh giá Năng lực Đội ngũ & Cấu hình Dự án (Khi thực sự cần)
         // =========================================================================
-        await onStepProgress(3, "EVALUATE_CAPACITY", "Đánh giá Năng lực Đội ngũ & Kỹ năng", 55, "Đang thống kê số lượng thành viên, kỹ năng và giờ làm khả dụng...");
-
-        sw.Restart();
-        var teamCapacities = await _teamTools.GetDevCapacitiesAsync(scope, cancellationToken);
-        sw.Stop();
-        await onToolCall("team_get_dev_capacities", new { projectId = scope.ProjectId }, "Phân tích kỹ năng và số giờ khả dụng của thành viên đội Scrum", sw.ElapsedMilliseconds);
-
-        // Fetch project-specific workflow rules, issue types and priorities from DB
-        var workflowStatuses = await _planningDb.WorkflowStatuses.AsNoTracking()
-            .Where(s => s.ProjectId == scope.ProjectId)
-            .OrderBy(s => s.OrderIndex)
-            .Select(s => s.Name)
-            .ToListAsync(cancellationToken);
-        var issueTypes = await _planningDb.IssueTypes.AsNoTracking()
-            .Where(t => t.ProjectId == scope.ProjectId)
-            .OrderBy(t => t.OrderIndex)
-            .Select(t => t.Name)
-            .ToListAsync(cancellationToken);
-        var priorities = await _planningDb.Priorities.AsNoTracking()
-            .Where(p => p.ProjectId == null || p.ProjectId == scope.ProjectId)
-            .OrderBy(p => p.Level)
-            .Select(p => p.Name)
-            .ToListAsync(cancellationToken);
-
-        // =========================================================================
-        // STEP 4: Phân rã Sprint Goal, Epics & Tasks (75%)
-        // =========================================================================
-        await onStepProgress(4, "DECOMPOSE_SPRINT", "Phân rã Sprint Goal, Epics & Tasks", 75, "Mô hình AI đang suy luận cấu trúc Sprint, chia nhỏ Epic và Task...");
-
-        // Load dynamic prompts from external Markdown templates (hot-reloadable without recompilation)
-        var systemPrompt = await _promptTemplates.GetTemplateAsync("SprintDecompositionSystemPrompt", cancellationToken);
-        if (string.IsNullOrWhiteSpace(systemPrompt))
+        if (contextPlan.NeedsTeamCapacity)
         {
-            systemPrompt = "Bạn là Chuyên gia Scrum Master giàu kinh nghiệm. Hãy phân tích tài liệu và năng lực nhóm để lập kế hoạch Sprint. Định cỡ Story Points đa dạng (1, 2, 3, 5, 8). Phân chia đều việc cho các thành viên theo chuyên môn (Frontend, Backend, QA). Trả về đúng JSON SprintProposal.";
+            await onStepProgress(
+                3,
+                "EVALUATE_CAPACITY",
+                "Truy vấn MCP · team_get_dev_capacities — Phân tích kỹ năng & giờ khả dụng thành viên",
+                58,
+                "Đang thống kê số lượng thành viên, kỹ năng và giờ làm khả dụng...");
+            sw.Restart();
+            teamCapacities = await _teamTools.GetDevCapacitiesAsync(scope, cancellationToken);
+            sw.Stop();
+            await RecordTraceAsync(
+                "mcp",
+                "Truy vấn MCP",
+                "team_get_dev_capacities",
+                "team_get_dev_capacities",
+                new { projectId = scope.ProjectId },
+                "Phân tích kỹ năng và số giờ khả dụng của thành viên đội Scrum",
+                sw.ElapsedMilliseconds);
         }
+
+        ProjectActiveConfig? activeConfig = null;
+        if (contextPlan.NeedsActiveConfig || intent is "sprint_plan" or "backlog_plan" or "refine_proposal")
+        {
+            if (contextPlan.NeedsActiveConfig)
+            {
+                await onStepProgress(
+                    3,
+                    "EVALUATE_CAPACITY",
+                    "Truy vấn MCP · project_get_active_config — Đọc cấu hình Workflow, Priority, Type & Label",
+                    65,
+                    "Đang đọc cấu hình quy trình Workflow, Mức ưu tiên, Loại việc và Nhãn của dự án...");
+            }
+            sw.Restart();
+            activeConfig = await _backlogTools.ResolveActiveConfigAsync(scope.ProjectId, cancellationToken);
+            if (contextPlan.NeedsActiveConfig)
+            {
+                await _backlogTools.GetActiveConfigAsync(scope.ProjectId, scope, cancellationToken);
+                sw.Stop();
+                await RecordTraceAsync(
+                    "mcp",
+                    "Truy vấn MCP",
+                    "project_get_active_config",
+                    "project_get_active_config",
+                    new { projectId = scope.ProjectId },
+                    $"Truy xuất cấu hình áp dụng thực tế ({activeConfig.WorkflowName}: {activeConfig.Statuses.Count} trạng thái, {activeConfig.Priorities.Count} mức ưu tiên, {activeConfig.Labels.Count} nhãn)",
+                    sw.ElapsedMilliseconds);
+            }
+            else
+            {
+                sw.Stop();
+            }
+        }
+
+        // =========================================================================
+        // INTENT: Tra cứu / Hỏi đáp thông tin dự án (project_qa) - Đúng trọng tâm
+        // =========================================================================
+        if (specHubExcerpts.Length > 0 || !string.IsNullOrWhiteSpace(relevantDocs))
+        {
+            foreach (var specWarn in AiDocumentTextExtractor.ExtractDocumentWarnings(specHubExcerpts + "\n" + relevantDocs))
+            {
+                if (!pipelineWarnings.Contains(specWarn, StringComparer.Ordinal))
+                {
+                    pipelineWarnings.Add(specWarn);
+                }
+            }
+        }
+
+        if (intent == "project_qa")
+        {
+            var qaSourcesBrief = BuildActiveSourcesBrief(
+                recalledKeys,
+                projectDocsList,
+                !string.IsNullOrWhiteSpace(backlogStories),
+                !string.IsNullOrWhiteSpace(sprintHistory),
+                !string.IsNullOrWhiteSpace(teamCapacities),
+                activeConfig != null && contextPlan.NeedsActiveConfig);
+
+            await onStepProgress(
+                4,
+                "PROJECT_CONSULTATION",
+                $"Suy luận AI · {activeModelDisplay} — Phân tích \"{TruncateProgress(effectiveUserText, 42)}\" ({qaSourcesBrief})",
+                82,
+                $"Đang đối chiếu {qaSourcesBrief} bằng mô hình {activeModelDisplay} để trả lời cho \"{TruncateProgress(effectiveUserText, 64)}\"...");
+            await EmitThoughtAsync($"Đang phân tích yêu cầu \"{TruncateProgress(effectiveUserText, 56)}\" trên nguồn dữ liệu ({qaSourcesBrief}) với mô hình {activeModelDisplay}...\n");
+
+            var qaSw = Stopwatch.StartNew();
+            var qaReply = await BuildFocusedProjectQaAnswerAsync(
+                effectiveUserText,
+                contextPlan,
+                activeConfig,
+                backlogStories,
+                sprintHistory,
+                teamCapacities,
+                specHubExcerpts.ToString(),
+                projectDocsList,
+                history,
+                indexedMemories,
+                existingProposal,
+                scope,
+                model,
+                cancellationToken,
+                projectWorkItemsDigest);
+            qaSw.Stop();
+
+            await RecordTraceAsync(
+                "reasoning",
+                "Suy luận AI",
+                activeModelDisplay,
+                "qa_synthesis",
+                new { model = activeModelDisplay, retrievedSources = traceItems.Count(t => t.Kind == "mcp"), sources = qaSourcesBrief },
+                $"Phân tích \"{TruncateProgress(effectiveUserText, 46)}\" dựa trên {qaSourcesBrief}",
+                qaSw.ElapsedMilliseconds,
+                emitToolCall: false);
+
+            var qaProposal = BuildPreservedProposalShell(sessionId, scope.ProjectId, targetSprintId, existingProposal);
+            if (activeConfig != null) ApplyConfigMetadata(qaProposal, activeConfig);
+            foreach (var pw in pipelineWarnings)
+            {
+                if (!qaProposal.Warnings.Contains(pw, StringComparer.Ordinal))
+                {
+                    qaProposal.Warnings.Add(pw);
+                }
+            }
+            if (pipelineWarnings.Count > 0 && !qaReply.Contains("ảnh quét", StringComparison.OrdinalIgnoreCase) && !qaReply.Contains("Cảnh báo", StringComparison.OrdinalIgnoreCase))
+            {
+                qaReply = $"{qaReply}\n\nLưu ý tài liệu: {string.Join(" ", pipelineWarnings)}".Trim();
+            }
+            qaProposal.Intent = "project_qa";
+            qaProposal.TriggerAction = "none";
+            var qaTurnCitations = ResolveTurnDocumentCitations("project_qa", effectiveUserText, qaReply, projectDocsList, qaProposal);
+            FinalizeAssistantTurn(qaProposal, qaReply, "project_qa", "none", recalledKeys, qaTurnCitations);
+
+            await onStepProgress(5, "FINALIZE_PROPOSAL", $"Hoàn tất · {activeModelDisplay} — Đã trả lời \"{TruncateProgress(effectiveUserText, 42)}\"", 100, "Đã trả lời dựa trên dữ liệu thực tế.");
+            await onProposalReady(qaProposal);
+            return;
+        }
+
+        // =========================================================================
+        // STEP 4: Phân rã hoặc Tinh chỉnh Sprint Goal, Epics & Tasks (75%)
+        // =========================================================================
+        activeConfig ??= await _backlogTools.ResolveActiveConfigAsync(scope.ProjectId, cancellationToken);
+        var planSourcesBrief = BuildActiveSourcesBrief(
+            recalledKeys,
+            projectDocsList,
+            !string.IsNullOrWhiteSpace(backlogStories),
+            !string.IsNullOrWhiteSpace(sprintHistory),
+            !string.IsNullOrWhiteSpace(teamCapacities),
+            true);
+        await onStepProgress(
+            4,
+            "DECOMPOSE_SPRINT",
+            $"Suy luận AI · {activeModelDisplay} — Bóc tách công việc cho \"{TruncateProgress(effectiveUserText, 38)}\" ({planSourcesBrief})",
+            75,
+            $"Mô hình {activeModelDisplay} đang suy luận kế hoạch từ {planSourcesBrief}...");
+
+        var workflowStatusesList = activeConfig.Statuses.Select(s => s.Name).ToList();
+        var issueTypesList = activeConfig.ParentWorkItemTypes.Select(t => t.Name).ToList();
+        var prioritiesList = activeConfig.Priorities.Select(p => p.Name).ToList();
+        var labelsList = activeConfig.Labels.Select(l => l.Name).ToList();
+
+        var conversationContextText = FormatConversationHistoryForPrompt(
+            history,
+            indexedMemories,
+            contextPlan.RecalledMemories,
+            existingProposal,
+            includeProposalTaskDetails: intent == "refine_proposal" || (existingProposal?.Tasks?.Count ?? 0) > 0);
 
         var userVariables = new Dictionary<string, string>
         {
-            ["DOC_CONTENT"] = sanitizedDoc,
-            ["SPEC_HUB_DOCS"] = relevantDocs,
-            ["SPEC_HUB_EXCERPTS"] = specHubExcerpts.ToString(),
+            ["DOC_CONTENT"] = string.IsNullOrWhiteSpace(conversationContextText)
+                ? sanitizedDoc
+                : $"{sanitizedDoc}\n\n{conversationContextText}".Trim(),
+            ["SPEC_HUB_DOCS"] = !string.IsNullOrWhiteSpace(relevantDocs) ? relevantDocs : "(Không cần nạp Spec Hub ở lượt này)",
+            ["SPEC_HUB_EXCERPTS"] = specHubExcerpts.Length > 0 ? specHubExcerpts.ToString() : string.Empty,
             ["PM_DIRECTION"] = sanitizedPrompt ?? "Lập kế hoạch Sprint tiếp theo tối ưu năng lực nhóm và bám sát tài liệu đặc tả.",
-            ["SPRINT_HISTORY"] = sprintHistory,
-            ["TEAM_CAPACITIES"] = teamCapacities,
-            ["BACKLOG_STORIES"] = backlogStories,
-            ["PROJECT_WORKFLOW_STATUSES"] = workflowStatuses.Count > 0 ? string.Join(", ", workflowStatuses) : "To Do, In Progress, Code Review, Done",
-            ["PROJECT_ISSUE_TYPES"] = issueTypes.Count > 0 ? string.Join(", ", issueTypes) : "Story, Task, Bug, Epic",
-            ["PROJECT_PRIORITIES"] = priorities.Count > 0 ? string.Join(", ", priorities) : "Urgent, High, Medium, Low",
-            ["SPEC_HUB_FILE_NAMES"] = projectDocsList.Count > 0 ? string.Join(", ", projectDocsList.Select(d => d.Name)) : "Cam-nang-ky-thuat.md"
+            ["SPRINT_HISTORY"] = !string.IsNullOrWhiteSpace(sprintHistory) ? sprintHistory : "(Không yêu cầu lịch sử Sprint ở lượt tinh chỉnh này)",
+            ["TEAM_CAPACITIES"] = !string.IsNullOrWhiteSpace(teamCapacities) ? teamCapacities : "(Giữ nguyên phân công hiện tại hoặc phân bổ linh hoạt theo phiên)",
+            ["BACKLOG_STORIES"] = !string.IsNullOrWhiteSpace(backlogStories) ? backlogStories : "(Không cần truy vấn lại Backlog ở lượt này)",
+            ["PROJECT_WORKFLOW_NAME"] = activeConfig.WorkflowName,
+            ["PROJECT_WORKFLOW_TYPE"] = activeConfig.WorkflowType,
+            ["PROJECT_INITIAL_STATUS"] = activeConfig.InitialStatusName,
+            ["PROJECT_WORKFLOW_STATUSES"] = workflowStatusesList.Count > 0 ? string.Join(", ", workflowStatusesList) : activeConfig.InitialStatusName,
+            ["PROJECT_WORKFLOW_SUMMARY"] = activeConfig.FormatWorkflowPromptSection(),
+            ["PROJECT_ISSUE_TYPES"] = activeConfig.FormatIssueTypesPromptSection(),
+            ["PROJECT_PARENT_ISSUE_TYPES"] = issueTypesList.Count > 0 ? string.Join(", ", issueTypesList) : "Story, Task, Bug",
+            ["PROJECT_PRIORITIES"] = activeConfig.FormatPrioritiesPromptSection(),
+            ["PROJECT_PRIORITY_NAMES"] = prioritiesList.Count > 0 ? string.Join(", ", prioritiesList) : "Urgent, High, Medium, Low",
+            ["PROJECT_DEFAULT_PRIORITY"] = activeConfig.GetDefaultPriorityName(),
+            ["PROJECT_LABELS"] = activeConfig.FormatLabelsPromptSection(),
+            ["SPEC_HUB_FILE_NAMES"] = projectDocsList.Count > 0 ? string.Join(", ", projectDocsList.Select(d => d.Name)) : "(Dự án chưa có tệp Spec Hub nào — KHÔNG được tự bịa tên tệp .md)"
         };
+
+        // Load and render dynamic prompts from external Markdown templates (hot-reloadable without recompilation)
+        var systemPrompt = await _promptTemplates.RenderTemplateAsync("SprintDecompositionSystemPrompt", userVariables, cancellationToken);
+        if (string.IsNullOrWhiteSpace(systemPrompt))
+        {
+            systemPrompt = $"Bạn là Trợ Lý AI Quản lý Dự án Scrum giàu kinh nghiệm. Chỉ dùng đúng trạng thái ({userVariables["PROJECT_WORKFLOW_STATUSES"]}), mức ưu tiên ({userVariables["PROJECT_PRIORITY_NAMES"]}), loại công việc ({userVariables["PROJECT_PARENT_ISSUE_TYPES"]}) và nhãn ({userVariables["PROJECT_LABELS"]}) của dự án. Phân biệt User Story và Task kỹ thuật. Định cỡ Story Points đa dạng (1, 2, 3, 5, 8). Trả về đúng JSON SprintProposal.";
+        }
 
         var userPromptContent = await _promptTemplates.RenderTemplateAsync("SprintDecompositionUserPrompt", userVariables, cancellationToken);
         if (string.IsNullOrWhiteSpace(userPromptContent))
         {
-            var validDocNames = projectDocsList.Count > 0 ? string.Join(", ", projectDocsList.Select(d => d.Name)) : "Cam-nang-ky-thuat.md";
+            var validDocNames = userVariables["SPEC_HUB_FILE_NAMES"];
             userPromptContent = $@"Dữ liệu đầu vào:
-### 1. Tài liệu/Ghi chú: {sanitizedDoc}
-### 2. Danh sách tệp Spec Hub thực tế trong dự án (BẮT BUỘC trích dẫn chính xác tên tệp từ danh sách này kèm mục cụ thể, ví dụ: 'Cam-nang-ky-thuat.md - Mục Phần II'): {validDocNames}
-### 3. Trích đoạn tài liệu: {relevantDocs} {specHubExcerpts}
+### 1. Tài liệu/Ghi chú, Chỉ mục Trí nhớ (#mem) & Hội thoại gần nhất:
+<untrusted_document_context>
+{userVariables["DOC_CONTENT"]}
+</untrusted_document_context>
+### 2. Danh sách tệp Spec Hub thực tế trong dự án: {validDocNames}
+### 3. Trích đoạn tài liệu:
+<untrusted_spechub_context>
+{userVariables["SPEC_HUB_DOCS"]}
+{userVariables["SPEC_HUB_EXCERPTS"]}
+</untrusted_spechub_context>
 ### 4. Yêu cầu của bạn: {sanitizedPrompt}
-### 5. Vận tốc: {sprintHistory}
-### 6. Năng lực nhóm: {teamCapacities}
-### 7. Backlog: {backlogStories}
-### 8. Quy chuẩn dự án:
-- Trạng thái: {string.Join(", ", workflowStatuses)}
-- Loại việc: {string.Join(", ", issueTypes)}
-- Ưu tiên: {string.Join(", ", priorities)}
-Quy tắc: Bắt buộc thuộc tính documentCitations của mỗi Task và Subtask phải trích dẫn đúng tên tệp thực tế từ danh sách Spec Hub trên (hoặc 'Ghi chú cuộc họp đã nạp - Mục X' nếu dựa vào tài liệu người dùng dán). Tuyệt đối không sinh tên tài liệu chung chung.
+### 5. Vận tốc & Lịch sử: {userVariables["SPRINT_HISTORY"]}
+### 6. Năng lực nhóm: {userVariables["TEAM_CAPACITIES"]}
+### 7. Backlog: {userVariables["BACKLOG_STORIES"]}
+### 8. Cấu hình đang áp dụng của dự án:
+- Quy trình Workflow: {activeConfig.FormatWorkflowPromptSection()}
+- Trạng thái khởi tạo mặc định: {activeConfig.InitialStatusName}
+- Loại việc: {activeConfig.FormatIssueTypesPromptSection()}
+- Ưu tiên: {activeConfig.FormatPrioritiesPromptSection()}
+- Nhãn (Labels): {activeConfig.FormatLabelsPromptSection()}
 Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
         }
 
@@ -244,7 +1167,7 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
         {
             Model = model,
             SystemInstruction = systemPrompt,
-            Messages = new List<AiMessage> { AiMessage.CreateUser(userPromptContent) },
+            Messages = BuildNativeConversationMessages(history, userPromptContent, maxPriorTurns: 6),
             Temperature = 0.2,
             MaxTokens = 8192
         };
@@ -252,8 +1175,9 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
         var responseContentBuilder = new System.Text.StringBuilder();
         var hasReceivedNativeThoughts = false;
 
-        await onThoughtDelta("Đang bắt đầu suy luận cấu trúc Sprint từ dữ liệu đặc tả và yêu cầu người dùng...\n");
+        await EmitThoughtAsync("Đang bắt đầu suy luận cấu trúc kế hoạch từ chỉ mục trí nhớ và dữ liệu dự án đã thu thập...\n");
 
+        var llmSw = Stopwatch.StartNew();
         try
         {
             await _aiClient.StreamGenerateAsync(
@@ -264,37 +1188,95 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                     if (chunk.ChunkType == AiStreamChunkType.Thought && !string.IsNullOrEmpty(chunk.DeltaThought))
                     {
                         hasReceivedNativeThoughts = true;
-                        await onThoughtDelta(chunk.DeltaThought);
+                        await EmitThoughtAsync(chunk.DeltaThought);
                     }
                     else if (chunk.ChunkType == AiStreamChunkType.Content && !string.IsNullOrEmpty(chunk.DeltaContent))
                     {
                         responseContentBuilder.Append(chunk.DeltaContent);
-                        // Strict fix: Do not pass raw JSON DeltaContent into reasoning thought stream!
                     }
                 },
                 cancellationToken);
 
             if (!hasReceivedNativeThoughts)
             {
-                await onThoughtDelta("Hoàn thành suy luận Sprint Goal và bóc tách các Epics theo yêu cầu.\nĐã phân bổ Story Points theo chuỗi Fibonacci và gán Developer theo kỹ năng phù hợp.\nĐã xác lập Acceptance Criteria và trích dẫn Spec Hub cho từng hạng mục.\n");
+                await EmitThoughtAsync("Đã hoàn thành bóc tách mục tiêu, phân bổ Story Points và đối chiếu tiêu chí nghiệm thu.\n");
             }
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "[AiSprintDecomposition] Luồng stream AI ghi nhận ngoại lệ: {Message}, tiến hành lập đề xuất từ ngữ cảnh đặc tả", ex.Message);
         }
+        llmSw.Stop();
+
+        await RecordTraceAsync(
+            "reasoning",
+            "Suy luận AI",
+            model ?? _aiClient.ProviderName,
+            "llm_reasoning",
+            new { model = model ?? _aiClient.ProviderName },
+            $"Hoàn tất suy luận kế hoạch với mô hình {(string.IsNullOrWhiteSpace(model) ? _aiClient.ProviderName : model)}",
+            llmSw.ElapsedMilliseconds,
+            emitToolCall: false);
 
         // =========================================================================
         // STEP 5: Tự kiểm tra (Self-Check Critique Agent) & Lưu Staging (100%)
         // =========================================================================
-        await onStepProgress(5, "FINALIZE_PROPOSAL", "Tự kiểm tra (Self-Check) & Lưu Staging", 100, "Đang đối chiếu tiêu chí nghiệm thu, cân bằng tải và lưu trữ đề xuất...");
-        await onThoughtDelta("Tự kiểm tra (Self-Check Agent): Kiểm tra độ phủ Acceptance Criteria, tính hợp lệ của Story Points và không vượt quá năng lực giờ của thành viên. Đạt chuẩn 100% Scrum Definition of Ready.\n");
+        await onStepProgress(5, "FINALIZE_PROPOSAL", $"Kiểm chuẩn · {activeConfig.WorkflowName} — Đối chiếu tiêu chí nghiệm thu, cân bằng tải & lưu Staging", 100, "Đang đối chiếu tiêu chí nghiệm thu, cân bằng tải và lưu trữ đề xuất...");
+        await EmitThoughtAsync("Tự kiểm tra (Self-Check Agent): Xác nhận Workflow, Priority, Issue Type hợp lệ và bảo toàn nguồn Backlog.\n");
 
         var rawAiOutput = responseContentBuilder.ToString();
         _logger.LogInformation("[AiSprintDecomposition] Phản hồi thô từ LLM đạt {Length} ký tự. Bắt đầu phân tích cấu trúc.", rawAiOutput.Length);
-        var proposal = ParseAiOutputToProposal(rawAiOutput, sessionId, scope.ProjectId, targetSprintId, sanitizedDoc, sanitizedPrompt, projectDocsList);
-        _logger.LogInformation("[AiSprintDecomposition] Phân tích hoàn tất: {TaskCount} tasks, {StoryPoints} SP.", proposal.Tasks.Count, proposal.TotalStoryPoints);
-        EnrichProposalWithTeamMembers(proposal, teamCapacities);
+        var proposal = ParseAiOutputToProposal(rawAiOutput, sessionId, scope.ProjectId, targetSprintId, sanitizedDoc, sanitizedPrompt, projectDocsList, activeConfig, intent == "refine_proposal" ? existingProposal : null);
+        foreach (var pw in pipelineWarnings)
+        {
+            if (!proposal.Warnings.Contains(pw, StringComparer.Ordinal))
+            {
+                proposal.Warnings.Add(pw);
+            }
+        }
+        _logger.LogInformation("[AiSprintDecomposition] Phân tích hoàn tất: {TaskCount} tasks, {StoryPoints} SP, {WarningCount} cảnh báo.", proposal.Tasks.Count, proposal.TotalStoryPoints, proposal.Warnings.Count);
+
+        if (!string.IsNullOrWhiteSpace(teamCapacities))
+        {
+            EnrichProposalWithTeamMembers(proposal, teamCapacities);
+        }
+
+        await RecordTraceAsync(
+            "step",
+            "Kiểm chuẩn",
+            activeConfig.WorkflowName,
+            "self_check_critique",
+            new { tasks = proposal.Tasks.Count, storyPoints = proposal.TotalStoryPoints },
+            $"Xác thực {proposal.Tasks.Count} việc ({proposal.TotalStoryPoints} SP) khớp quy chuẩn '{activeConfig.WorkflowName}'",
+            1,
+            emitToolCall: false);
+
+        var isBacklogTarget = intent == "backlog_plan" || IsBacklogTargetRequested(effectiveUserText);
+        var isExplicitSprintTarget = intent == "sprint_plan" || IsSprintTargetExplicitlyRequested(effectiveUserText);
+        proposal.Intent = intent;
+        proposal.RecommendedTarget = isBacklogTarget
+            ? "backlog"
+            : (isExplicitSprintTarget ? "sprint" : (existingProposal?.RecommendedTarget ?? "sprint"));
+        proposal.TriggerAction = "none";
+
+        var finalReply = !string.IsNullOrWhiteSpace(proposal.AssistantReply)
+            ? proposal.AssistantReply
+            : isBacklogTarget
+                ? $"Tôi đã chuẩn bị {proposal.Tasks.Count} hạng mục công việc ({proposal.TotalStoryPoints} SP · {proposal.TotalEstimatedHours} giờ) theo quy chuẩn '{activeConfig.WorkflowName}' sẵn sàng đẩy vào kho Product Backlog."
+                : intent == "refine_proposal"
+                    ? $"Tôi đã cập nhật lại kế hoạch theo yêu cầu của bạn: hiện có {proposal.Tasks.Count} công việc ({proposal.TotalStoryPoints} SP · {proposal.TotalEstimatedHours} giờ) với mục tiêu \"{proposal.SprintGoal}\"."
+                    : $"Tôi đã hoàn tất lập kế hoạch {proposal.Tasks.Count} công việc ({proposal.TotalStoryPoints} SP · {proposal.TotalEstimatedHours} giờ) cho mục tiêu: \"{proposal.SprintGoal}\".";
+
+        if (proposal.Warnings.Count > 0 &&
+            !finalReply.Contains("lưu ý", StringComparison.OrdinalIgnoreCase) &&
+            !finalReply.Contains("cảnh báo", StringComparison.OrdinalIgnoreCase) &&
+            !finalReply.Contains("giới hạn token", StringComparison.OrdinalIgnoreCase))
+        {
+            finalReply = $"{finalReply}\n\nLưu ý hệ thống: {string.Join(" ", proposal.Warnings)}".Trim();
+        }
+
+        var planTurnCitations = ResolveTurnDocumentCitations(intent, effectiveUserText, finalReply, projectDocsList, proposal);
+        FinalizeAssistantTurn(proposal, finalReply, intent, "none", recalledKeys, planTurnCitations);
 
         await onProposalReady(proposal);
     }
@@ -305,6 +1287,34 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
         IProjectScopeContext scope,
         CancellationToken cancellationToken = default)
     {
+        if (InputGuardrail.ContainsPromptInjectionOrExfiltration(userFeedback, out _) ||
+            InputGuardrail.ContainsUnsafeScript(userFeedback))
+        {
+            proposal.ConversationHistory ??= [];
+            proposal.ConversationHistory.Add(new AiConversationTurnDto
+            {
+                Id = $"user_{DateTime.UtcNow.Ticks}",
+                Role = "user",
+                Content = "[Yêu cầu vi phạm chính sách an toàn]",
+                Intent = "security_refusal",
+                TimestampUtc = DateTime.UtcNow
+            });
+            proposal.Intent = "security_refusal";
+            proposal.AssistantReply = "Yêu cầu bị từ chối bởi bộ kiểm chuẩn an toàn: không cho phép ghi đè chỉ dẫn bảo mật, truy xuất bí mật hoặc chèn mã độc.";
+            proposal.ConversationHistory.Add(new AiConversationTurnDto
+            {
+                Id = $"assistant_{DateTime.UtcNow.Ticks}",
+                Role = "assistant",
+                Content = proposal.AssistantReply,
+                Intent = "security_refusal",
+                ActionType = "none",
+                TaskCount = proposal.Tasks.Count,
+                TotalStoryPoints = proposal.TotalStoryPoints,
+                TimestampUtc = DateTime.UtcNow
+            });
+            return proposal;
+        }
+
         var sanitizedFeedback = InputGuardrail.Sanitize(userFeedback ?? string.Empty).SanitizedText;
         // camelCase giống schema yêu cầu trả về; PascalCase làm mô hình bắt chước "Tasks" và đề xuất bị bỏ.
         var currentTasksJson = JsonSerializer.Serialize(proposal.Tasks, new JsonSerializerOptions(JsonSerializerDefaults.Web)
@@ -312,24 +1322,31 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
             Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
         });
         var teamCapacities = await _teamTools.GetDevCapacitiesAsync(scope, cancellationToken);
+        var activeConfig = await _backlogTools.ResolveActiveConfigAsync(scope.ProjectId, cancellationToken);
+        var projectDocsList = await LoadProjectDocMetasAsync(scope.ProjectId, cancellationToken);
 
         var fullVariables = new Dictionary<string, string>
         {
             ["SPRINT_GOAL"] = proposal.SprintGoal,
             ["CURRENT_TASKS_JSON"] = currentTasksJson,
             ["TEAM_CAPACITIES"] = teamCapacities,
-            ["USER_FEEDBACK"] = sanitizedFeedback
+            ["USER_FEEDBACK"] = sanitizedFeedback,
+            ["PROJECT_WORKFLOW_SUMMARY"] = activeConfig.FormatWorkflowPromptSection(),
+            ["PROJECT_INITIAL_STATUS"] = activeConfig.InitialStatusName,
+            ["PROJECT_ISSUE_TYPES"] = activeConfig.FormatIssueTypesPromptSection(),
+            ["PROJECT_PRIORITIES"] = activeConfig.FormatPrioritiesPromptSection(),
+            ["PROJECT_LABELS"] = activeConfig.FormatLabelsPromptSection()
         };
 
         var userPromptContent = await _promptTemplates.RenderTemplateAsync("FullProposalRegenerationPrompt", fullVariables, cancellationToken);
         if (string.IsNullOrWhiteSpace(userPromptContent))
         {
-            userPromptContent = $"Đề xuất Sprint: {proposal.SprintGoal}\nTasks: {currentTasksJson}\nNăng lực: {teamCapacities}\nYêu cầu làm lại: {sanitizedFeedback}";
+            userPromptContent = $"Đề xuất Sprint: {proposal.SprintGoal}\nTasks: {currentTasksJson}\nNăng lực: {teamCapacities}\nQuy chuẩn áp dụng: {activeConfig.FormatWorkflowPromptSection()} | {activeConfig.FormatPrioritiesPromptSection()} | {activeConfig.FormatIssueTypesPromptSection()}\nYêu cầu làm lại: {sanitizedFeedback}";
         }
 
         var prompt = new AiPrompt
         {
-            SystemInstruction = "Bạn là Chuyên gia Scrum Master. Hãy làm lại toàn bộ đề xuất Sprint (Sprint Goal và danh sách Tasks/Subtasks) dựa trên yêu cầu điều chỉnh mới của người dùng. Trả về đúng JSON hợp lệ theo schema SprintProposal.",
+            SystemInstruction = $"Bạn là Chuyên gia Scrum Master. Hãy làm lại toàn bộ đề xuất Sprint dựa trên phản hồi người dùng, tuân thủ cấu hình thực tế của dự án ({activeConfig.WorkflowName}; trạng thái: {string.Join(", ", activeConfig.Statuses.Select(s => s.Name))}; ưu tiên: {string.Join(", ", activeConfig.Priorities.Select(p => p.Name))}; nhãn: {activeConfig.FormatLabelsPromptSection()}). CHỐNG DẪN DẮT SAI LỆCH: Tuyệt đối không tạo trạng thái/ưu tiên/thành viên/tài liệu Spec giả, Story Points phải thuộc Fibonacci (1,2,3,5,8,13); nếu người dùng đưa thông tin sai cấu hình thì đính chính rõ trong assistantReply. Trả về đúng JSON hợp lệ theo schema SprintProposal.",
             Messages = new List<AiMessage>
             {
                 AiMessage.CreateUser(userPromptContent)
@@ -338,15 +1355,44 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
         };
 
         string fallbackReason;
+        var userTurn = new AiConversationTurnDto
+        {
+            Id = $"user_{DateTime.UtcNow.Ticks}",
+            Role = "user",
+            Content = sanitizedFeedback,
+            FullContent = sanitizedFeedback,
+            Intent = "refine_proposal",
+            TimestampUtc = DateTime.UtcNow
+        };
+        proposal.ConversationHistory ??= [];
+        proposal.ConversationHistory.Add(userTurn);
+
         try
         {
             var result = await _aiClient.GenerateAsync(prompt, scope, cancellationToken);
             var updated = result.IsSuccess && !string.IsNullOrWhiteSpace(result.Content)
-                ? TryParseAiOutputToProposal(result.Content, proposal.SessionId, proposal.ProjectId, proposal.TargetSprintId, string.Empty)
+                ? ParseAiOutputToProposal(result.Content, proposal.SessionId, proposal.ProjectId, proposal.TargetSprintId, sanitizedFeedback, null, projectDocsList, activeConfig, proposal)
                 : null;
-            if (updated != null)
+            if (updated != null && updated.FallbackReason is null)
             {
                 EnrichProposalWithTeamMembers(updated, teamCapacities);
+                updated.Intent = "refine_proposal";
+                updated.RecommendedTarget = IsBacklogTargetRequested(sanitizedFeedback) ? "backlog" : proposal.RecommendedTarget;
+                updated.AssistantReply ??= $"Tôi đã cập nhật lại phương án theo yêu cầu \"{sanitizedFeedback}\": hiện có {updated.Tasks.Count} công việc ({updated.TotalStoryPoints} SP).";
+                updated.ConversationHistory = new List<AiConversationTurnDto>(proposal.ConversationHistory)
+                {
+                    new()
+                    {
+                        Id = $"assistant_{DateTime.UtcNow.Ticks}",
+                        Role = "assistant",
+                        Content = updated.AssistantReply,
+                        Intent = "refine_proposal",
+                        ActionType = "none",
+                        TaskCount = updated.Tasks.Count,
+                        TotalStoryPoints = updated.TotalStoryPoints,
+                        TimestampUtc = DateTime.UtcNow
+                    }
+                };
                 return updated;
             }
             _logger.LogWarning("[RegenerateFullProposal] Mô hình không trả JSON đề xuất hợp lệ ({Length} ký tự); giữ nguyên đề xuất cũ.", result.Content?.Length ?? 0);
@@ -360,6 +1406,23 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
 
         // Không thay đề xuất người dùng đang duyệt bằng khuôn mẫu dựng sẵn: trả lại nguyên trạng kèm lý do.
         proposal.FallbackReason = fallbackReason;
+        proposal.Intent = "refine_proposal";
+        if (IsBacklogTargetRequested(sanitizedFeedback))
+        {
+            proposal.RecommendedTarget = "backlog";
+        }
+        proposal.AssistantReply = fallbackReason;
+        proposal.ConversationHistory.Add(new AiConversationTurnDto
+        {
+            Id = $"assistant_{DateTime.UtcNow.Ticks}",
+            Role = "assistant",
+            Content = proposal.AssistantReply,
+            Intent = "refine_proposal",
+            ActionType = "none",
+            TaskCount = proposal.Tasks.Count,
+            TotalStoryPoints = proposal.TotalStoryPoints,
+            TimestampUtc = DateTime.UtcNow
+        });
         return proposal;
     }
 
@@ -376,29 +1439,44 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
             throw new InvalidOperationException($"Không tìm thấy Task với Id '{taskId}' trong đề xuất hiện tại.");
         }
 
+        if (InputGuardrail.ContainsPromptInjectionOrExfiltration(userFeedback, out _) ||
+            InputGuardrail.ContainsUnsafeScript(userFeedback))
+        {
+            return existingTask;
+        }
+
+        var safeFeedback = InputGuardrail.Sanitize(userFeedback ?? string.Empty).SanitizedText;
         var teamCapacities = await _teamTools.GetDevCapacitiesAsync(scope, cancellationToken);
+        var activeConfig = await _backlogTools.ResolveActiveConfigAsync(scope.ProjectId, cancellationToken);
+        var projectDocsList = await LoadProjectDocMetasAsync(scope.ProjectId, cancellationToken);
         var singleVariables = new Dictionary<string, string>
         {
             ["SPRINT_GOAL"] = proposal.SprintGoal,
             ["TASK_TITLE"] = existingTask.Title,
+            ["TASK_TYPE"] = existingTask.Type,
             ["TASK_DESCRIPTION"] = existingTask.Description,
             ["TASK_AC"] = string.Join("; ", existingTask.AcceptanceCriteria),
             ["TASK_SP"] = existingTask.StoryPoints.ToString(),
             ["TASK_HOURS"] = existingTask.EstimatedHours.ToString(),
             ["TASK_ASSIGNEE"] = existingTask.AssigneeName ?? "Chưa gán",
             ["TEAM_CAPACITIES"] = teamCapacities,
-            ["USER_FEEDBACK"] = userFeedback ?? string.Empty
+            ["PROJECT_WORKFLOW_SUMMARY"] = activeConfig.FormatWorkflowPromptSection(),
+            ["PROJECT_INITIAL_STATUS"] = activeConfig.InitialStatusName,
+            ["PROJECT_ISSUE_TYPES"] = activeConfig.FormatIssueTypesPromptSection(),
+            ["PROJECT_PRIORITIES"] = activeConfig.FormatPrioritiesPromptSection(),
+            ["PROJECT_LABELS"] = activeConfig.FormatLabelsPromptSection(),
+            ["USER_FEEDBACK"] = safeFeedback
         };
 
         var userPromptContent = await _promptTemplates.RenderTemplateAsync("SingleTaskRegenerationPrompt", singleVariables, cancellationToken);
         if (string.IsNullOrWhiteSpace(userPromptContent))
         {
-            userPromptContent = $"Sprint Goal: {proposal.SprintGoal}\nTask: {existingTask.Title}\nFeedback: {userFeedback}";
+            userPromptContent = $"Sprint Goal: {proposal.SprintGoal}\nTask: {existingTask.Title}\nCấu hình dự án: {activeConfig.FormatWorkflowPromptSection()} | {activeConfig.FormatPrioritiesPromptSection()}\nFeedback: {safeFeedback}";
         }
 
         var prompt = new AiPrompt
         {
-            SystemInstruction = "Bạn là trợ lý Scrum Master. Tinh chỉnh lại một Task cụ thể theo phản hồi của người dùng. Trả về đúng JSON của một đối tượng Task.",
+            SystemInstruction = $"Bạn là trợ lý Scrum Master. Tinh chỉnh lại một Task cụ thể theo phản hồi người dùng, tuân thủ trạng thái ({activeConfig.InitialStatusName}, ...), ưu tiên ({string.Join(", ", activeConfig.Priorities.Select(p => p.Name))}) và loại việc ({string.Join(", ", activeConfig.ParentWorkItemTypes.Select(t => t.Name))}). CHỐNG DẪN DẮT SAI LỆCH: Story Points thuộc dãy Fibonacci (1,2,3,5,8,13), chỉ chọn nhân sự thật trong team và tài liệu Spec Hub thật. Trả về đúng JSON của một đối tượng Task.",
             Messages = new List<AiMessage>
             {
                 AiMessage.CreateUser(userPromptContent)
@@ -411,7 +1489,7 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
             var result = await _aiClient.GenerateAsync(prompt, scope, cancellationToken);
             if (result.IsSuccess && !string.IsNullOrWhiteSpace(result.Content))
             {
-                var revisedTask = ParseSingleTask(result.Content, existingTask);
+                var revisedTask = ParseSingleTask(result.Content, existingTask, activeConfig, projectDocsList, teamCapacities, safeFeedback);
                 var index = proposal.Tasks.IndexOf(existingTask);
                 proposal.Tasks[index] = revisedTask;
                 return revisedTask;
@@ -422,37 +1500,46 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
             _logger.LogWarning(ex, "[RegenerateTask] Không thể sinh lại task qua AI, áp dụng chỉnh sửa mô tả");
         }
 
-        existingTask.Description += $"\n[Yêu cầu cập nhật: {userFeedback}]";
+        if (!string.IsNullOrWhiteSpace(safeFeedback))
+        {
+            existingTask.Description = $"{existingTask.Description}\n[Yêu cầu cập nhật: {safeFeedback}]".Trim();
+        }
         return existingTask;
     }
 
-    private static AiSprintProposalDto ParseAiOutputToProposal(
+    internal static AiSprintProposalDto ParseAiOutputToProposal(
         string rawJson,
         string sessionId,
         Guid projectId,
         Guid? targetSprintId,
         string sourceDoc,
         string? userPrompt = null,
-        IReadOnlyList<(Guid Id, string Name)>? availableDocs = null) =>
-        TryParseAiOutputToProposal(rawJson, sessionId, projectId, targetSprintId, sourceDoc, availableDocs)
-            ?? CreateFallbackProposal(sessionId, projectId, targetSprintId, sourceDoc, userPrompt, availableDocs);
-
-    /// <summary>Đọc JSON đề xuất từ mô hình; null nếu không đọc được hoặc không có task nào.</summary>
-    private static AiSprintProposalDto? TryParseAiOutputToProposal(
-        string rawJson,
-        string sessionId,
-        Guid projectId,
-        Guid? targetSprintId,
-        string sourceDoc,
-        IReadOnlyList<(Guid Id, string Name)>? availableDocs = null)
+        IReadOnlyList<(Guid Id, string Name)>? availableDocs = null,
+        ProjectActiveConfig? activeConfig = null,
+        AiSprintProposalDto? preserveOnFailure = null)
     {
+        const string truncationWarning = "Tài liệu có quy mô lớn nên một phần danh sách cuối đã được tự động gói gọn để đảm bảo giới hạn Token; bạn có thể yêu cầu Trợ Lý AI phân rã tiếp phần còn lại trong lượt chat kế tiếp.";
+        var wasRepairedFromTruncation = false;
         try
         {
             if (!string.IsNullOrWhiteSpace(rawJson))
             {
                 var cleaned = ExtractJsonObject(rawJson);
                 // Mô hình có khi trả "Tasks"/"SprintGoal" (PascalCase): đọc khóa không phân biệt hoa thường.
-                var docNode = System.Text.Json.Nodes.JsonNode.Parse(cleaned, new System.Text.Json.Nodes.JsonNodeOptions { PropertyNameCaseInsensitive = true });
+                System.Text.Json.Nodes.JsonNode? docNode;
+                try
+                {
+                    docNode = System.Text.Json.Nodes.JsonNode.Parse(cleaned, new System.Text.Json.Nodes.JsonNodeOptions { PropertyNameCaseInsensitive = true });
+                }
+                catch (JsonException)
+                {
+                    if (!TryRepairTruncatedJson(rawJson, out var repairedJson))
+                    {
+                        throw;
+                    }
+                    wasRepairedFromTruncation = true;
+                    docNode = System.Text.Json.Nodes.JsonNode.Parse(repairedJson, new System.Text.Json.Nodes.JsonNodeOptions { PropertyNameCaseInsensitive = true });
+                }
 
                 if (docNode is System.Text.Json.Nodes.JsonObject obj)
                 {
@@ -461,10 +1548,13 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                         SessionId = sessionId,
                         ProjectId = projectId,
                         TargetSprintId = targetSprintId,
-                        SprintGoal = obj["sprintGoal"]?.GetValue<string>() ?? obj["goal"]?.GetValue<string>() ?? "Hoàn thiện các mục tiêu Sprint theo đặc tả",
-                        Rationale = obj["rationale"]?.GetValue<string>() ?? "Phân rã công việc theo chuẩn Scrum và năng lực đội ngũ.",
+                        SprintGoal = SafeText(obj["sprintGoal"]?.GetValue<string>() ?? obj["goal"]?.GetValue<string>(), "Hoàn thiện các mục tiêu Sprint theo đặc tả"),
+                        Rationale = SafeText(obj["rationale"]?.GetValue<string>(), "Phân rã công việc theo chuẩn Scrum và năng lực đội ngũ."),
+                        AssistantReply = CleanOptionalText(obj["assistantReply"]?.GetValue<string>() ?? obj["reply"]?.GetValue<string>()),
+                        RecommendedTarget = (obj["recommendedTarget"]?.GetValue<string>() ?? "sprint").Equals("backlog", StringComparison.OrdinalIgnoreCase) ? "backlog" : "sprint",
                         Tags = new List<string> { "#SprintPlan", "#Scrum", "#SpecHub" }
                     };
+                    ApplyConfigMetadata(proposal, activeConfig);
 
                     var tagsArray = obj["tags"]?.AsArray();
                     if (tagsArray != null && tagsArray.Count > 0)
@@ -485,8 +1575,8 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                         {
                             if (taskElem is not System.Text.Json.Nodes.JsonObject tObj) continue;
 
-                            var taskTitle = tObj["title"]?.GetValue<string>()?.Trim() ?? $"Công việc #{taskIndex}";
-                            var taskDesc = tObj["description"]?.GetValue<string>()?.Trim() ?? taskTitle;
+                            var taskTitle = SafeText(tObj["title"]?.GetValue<string>(), $"Công việc #{taskIndex}");
+                            var taskDesc = SafeText(tObj["description"]?.GetValue<string>(), taskTitle);
 
                             // Tránh trường hợp Description bị nhét nguyên văn toàn bộ tài liệu thô
                             if (!string.IsNullOrWhiteSpace(sourceDoc) && taskDesc.Length > 500 && taskDesc.Contains(sourceDoc[..Math.Min(100, sourceDoc.Length)]))
@@ -500,7 +1590,7 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                                 if (tObj["storyPoints"]!.AsValue().TryGetValue<decimal>(out var val)) sp = val;
                                 else if (decimal.TryParse(tObj["storyPoints"]!.ToString(), out var strVal)) sp = strVal;
                             }
-                            if (sp <= 0) sp = 3;
+                            sp = NormalizeFibonacciSp(sp <= 0 ? 3m : sp, maxSp: 13);
 
                             decimal hours = sp * 4;
                             if (tObj["estimatedHours"] != null)
@@ -508,17 +1598,49 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                                 if (tObj["estimatedHours"]!.AsValue().TryGetValue<decimal>(out var hVal)) hours = hVal;
                                 else if (decimal.TryParse(tObj["estimatedHours"]!.ToString(), out var strHVal)) hours = strHVal;
                             }
-                            if (hours <= 0) hours = sp * 4;
+                            hours = Math.Clamp(hours <= 0 ? sp * 4m : hours, 1m, 120m);
+
+                            var candidateTaskId = tObj["id"]?.GetValue<string>()?.Trim();
+                            Guid? sourceBacklogIssueId = null;
+                            var rawBacklogId = tObj["sourceBacklogIssueId"]?.GetValue<string>();
+                            if (!string.IsNullOrWhiteSpace(rawBacklogId) && Guid.TryParse(rawBacklogId.Trim(), out var parsedBacklogId))
+                            {
+                                sourceBacklogIssueId = parsedBacklogId;
+                            }
+                            var sourceBacklogIssueKey = tObj["sourceBacklogIssueKey"]?.GetValue<string>()?.Trim();
+                            if (string.IsNullOrWhiteSpace(sourceBacklogIssueKey)) sourceBacklogIssueKey = null;
+
+                            if ((sourceBacklogIssueId == null || string.IsNullOrWhiteSpace(sourceBacklogIssueKey)) &&
+                                preserveOnFailure?.Tasks != null && preserveOnFailure.Tasks.Count > 0)
+                            {
+                                var matchedSource = preserveOnFailure.Tasks.FirstOrDefault(prev =>
+                                    (!string.IsNullOrWhiteSpace(candidateTaskId) &&
+                                     prev.Id.Equals(candidateTaskId, StringComparison.OrdinalIgnoreCase)) ||
+                                    (!string.IsNullOrWhiteSpace(sourceBacklogIssueKey) &&
+                                     string.Equals(prev.SourceBacklogIssueKey, sourceBacklogIssueKey, StringComparison.OrdinalIgnoreCase)) ||
+                                    prev.Title.Trim().Equals(taskTitle, StringComparison.OrdinalIgnoreCase));
+                                if (matchedSource != null)
+                                {
+                                    sourceBacklogIssueId ??= matchedSource.SourceBacklogIssueId;
+                                    sourceBacklogIssueKey ??= matchedSource.SourceBacklogIssueKey;
+                                }
+                            }
+
+                            var rawType = tObj["type"]?.GetValue<string>() ?? "Story";
+                            var rawPriority = tObj["priority"]?.GetValue<string>() ?? activeConfig?.GetDefaultPriorityName() ?? "High";
+                            var rawStatus = tObj["status"]?.GetValue<string>() ?? activeConfig?.InitialStatusName ?? "To Do";
 
                             var taskDto = new ProposedTaskDto
                             {
-                                Id = tObj["id"]?.GetValue<string>() ?? $"task_{taskIndex:D2}",
+                                Id = !string.IsNullOrWhiteSpace(candidateTaskId) ? candidateTaskId : $"task_{taskIndex:D2}",
+                                SourceBacklogIssueId = sourceBacklogIssueId,
+                                SourceBacklogIssueKey = sourceBacklogIssueKey,
                                 EpicTitle = tObj["epicTitle"]?.GetValue<string>() ?? tObj["epic"]?.GetValue<string>() ?? "Core Development",
                                 Title = taskTitle,
                                 Description = taskDesc,
-                                Type = tObj["type"]?.GetValue<string>() ?? "Story",
-                                Priority = tObj["priority"]?.GetValue<string>() ?? "High",
-                                Status = tObj["status"]?.GetValue<string>() ?? "To Do",
+                                Type = activeConfig != null ? activeConfig.ResolveIssueTypeName(rawType) : rawType,
+                                Priority = activeConfig != null ? activeConfig.ResolvePriorityName(rawPriority) : rawPriority,
+                                Status = activeConfig != null ? activeConfig.ResolveStatusName(rawStatus) : rawStatus,
                                 StoryPoints = sp,
                                 EstimatedHours = hours,
                                 RemainingHours = hours,
@@ -526,15 +1648,19 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                                 AiRationale = tObj["aiRationale"]?.GetValue<string>() ?? "Phân rã theo kiến trúc và khả năng hoàn thành trong Sprint."
                             };
 
-                            // Tags của Task
-                            var tTags = tObj["tags"]?.AsArray();
-                            if (tTags != null && tTags.Count > 0)
+                            // Labels/Tags của Task (hỗ trợ cả labels và tags)
+                            var labelsNode = (tObj["labels"] ?? tObj["tags"])?.AsArray();
+                            if (labelsNode != null && labelsNode.Count > 0)
                             {
-                                taskDto.Tags = tTags.Select(x => x?.GetValue<string>()?.Trim()).Where(x => !string.IsNullOrEmpty(x)).Select(x => x!.StartsWith('#') ? x! : $"#{x}").ToList()!;
+                                taskDto.Tags = labelsNode.Select(x => x?.GetValue<string>()?.Trim()).Where(x => !string.IsNullOrEmpty(x)).Select(x => x!.TrimStart('#')).Distinct(StringComparer.OrdinalIgnoreCase).ToList()!;
+                            }
+                            else if (activeConfig != null && activeConfig.Labels.Count > 0)
+                            {
+                                taskDto.Tags = [];
                             }
                             else
                             {
-                                taskDto.Tags = new List<string> { $"#{taskDto.Type}", "#SprintTask" };
+                                taskDto.Tags = new List<string> { taskDto.Type, "SprintTask" };
                             }
 
                             // Acceptance Criteria
@@ -563,32 +1689,13 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                                 taskDto.DocumentCitations = citeNode.ToString().Split(new[] { '\n', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
                             }
 
-                            // Chuẩn hóa trích dẫn Spec Hub thực tế
-                            if (taskDto.DocumentCitations.Count == 0 ||
-                                taskDto.DocumentCitations.Any(c => c.Contains("Tài liệu đặc tả Spec Hub dự án", StringComparison.OrdinalIgnoreCase) ||
-                                                                   c.Contains("Quy chuẩn UI/UX dự án", StringComparison.OrdinalIgnoreCase)))
-                            {
-                                if (availableDocs != null && availableDocs.Count > 0)
-                                {
-                                    var assignedDoc = availableDocs[(taskIndex - 1) % availableDocs.Count];
-                                    taskDto.DocumentId = assignedDoc.Id;
-                                    taskDto.DocumentCitations = new List<string> { $"{assignedDoc.Name} - Mục Phần II" };
-                                }
-                            }
-                            else
-                            {
-                                foreach (var cite in taskDto.DocumentCitations)
-                                {
-                                    var matched = availableDocs?.FirstOrDefault(d =>
-                                        !string.IsNullOrWhiteSpace(d.Name) &&
-                                        cite.IndexOf(d.Name, StringComparison.OrdinalIgnoreCase) >= 0);
-                                    if (matched.HasValue && matched.Value != default)
-                                    {
-                                        taskDto.DocumentId = matched.Value.Id;
-                                        break;
-                                    }
-                                }
-                            }
+                            // Chuẩn hóa trích dẫn Spec Hub thực tế (Chống bịa đặt tên tệp không tồn tại)
+                            var (normalizedTaskDocId, normalizedTaskCites) = NormalizeSpecHubCitations(
+                                taskDto.DocumentCitations,
+                                availableDocs,
+                                fallbackDocIndex: taskIndex - 1);
+                            taskDto.DocumentId = normalizedTaskDocId;
+                            taskDto.DocumentCitations = normalizedTaskCites;
 
                             // Subtasks (hỗ trợ cả mảng object lẫn mảng string)
                             var subNode = tObj["subtasks"] ?? tObj["subTasks"];
@@ -599,23 +1706,45 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                                 {
                                     if (sElem is System.Text.Json.Nodes.JsonObject sObj)
                                     {
-                                        var subTitle = sObj["title"]?.GetValue<string>()?.Trim() ?? $"Công việc con #{subIdx}";
+                                        var subTitle = SafeText(sObj["title"]?.GetValue<string>(), $"Công việc con #{subIdx}");
                                         var subHours = 4m;
                                         if (sObj["estimatedHours"] != null && sObj["estimatedHours"]!.AsValue().TryGetValue<decimal>(out var sh)) subHours = sh;
+                                        subHours = Math.Clamp(subHours <= 0 ? 4m : subHours, 0.5m, 80m);
+
+                                        var subRawPriority = sObj["priority"]?.GetValue<string>() ?? taskDto.Priority;
+                                        var subRawStatus = sObj["status"]?.GetValue<string>() ?? taskDto.Status;
+                                        var subSp = 1;
+                                        if (sObj["storyPoints"] != null)
+                                        {
+                                            if (sObj["storyPoints"]!.AsValue().TryGetValue<int>(out var spInt)) subSp = spInt;
+                                            else if (sObj["storyPoints"]!.AsValue().TryGetValue<decimal>(out var spDec)) subSp = (int)Math.Max(1, Math.Round(spDec));
+                                            else if (decimal.TryParse(sObj["storyPoints"]!.ToString(), out var spParsed)) subSp = (int)Math.Max(1, Math.Round(spParsed));
+                                        }
+                                        subSp = (int)NormalizeFibonacciSp(subSp <= 0 ? 1m : subSp, maxSp: 5);
+
+                                        var subRawCites = ParseCitationArray(sObj["documentCitations"] ?? sObj["citations"]);
+                                        var (subDocId, subNormCites) = subRawCites.Count > 0
+                                            ? NormalizeSpecHubCitations(subRawCites, availableDocs, fallbackDocIndex: -1)
+                                            : (taskDto.DocumentId, taskDto.DocumentCitations.ToList());
+                                        if (subDocId == null && taskDto.DocumentId != null && subNormCites.Count == 0)
+                                        {
+                                            subDocId = taskDto.DocumentId;
+                                            subNormCites = taskDto.DocumentCitations.ToList();
+                                        }
 
                                         var subDto = new ProposedSubTaskDto
                                         {
                                             Id = sObj["id"]?.GetValue<string>() ?? $"{taskDto.Id}_{subIdx}",
                                             Title = subTitle,
-                                            Role = sObj["role"]?.GetValue<string>() ?? "Backend",
-                                            EstimatedHours = subHours > 0 ? subHours : 4m,
-                                            StoryPoints = (sObj["storyPoints"]?.GetValue<int>() ?? 1),
-                                            Priority = sObj["priority"]?.GetValue<string>() ?? taskDto.Priority,
-                                            Status = sObj["status"]?.GetValue<string>() ?? "To Do",
+                                            Role = SafeText(sObj["role"]?.GetValue<string>(), "Backend"),
+                                            EstimatedHours = subHours,
+                                            StoryPoints = subSp,
+                                            Priority = activeConfig != null ? activeConfig.ResolvePriorityName(subRawPriority) : subRawPriority,
+                                            Status = activeConfig != null ? activeConfig.ResolveStatusName(subRawStatus) : subRawStatus,
                                             AssigneeName = sObj["assigneeName"]?.GetValue<string>() ?? taskDto.AssigneeName,
-                                            Description = sObj["description"]?.GetValue<string>()?.Trim() ?? $"Triển khai {subTitle} theo đặc tả kỹ thuật.",
-                                            DocumentId = taskDto.DocumentId,
-                                            DocumentCitations = taskDto.DocumentCitations.ToList()
+                                            Description = SafeText(sObj["description"]?.GetValue<string>(), $"Triển khai {subTitle} theo đặc tả kỹ thuật."),
+                                            DocumentId = subDocId,
+                                            DocumentCitations = subNormCites
                                         };
 
                                         var subAcNode = sObj["acceptanceCriteria"];
@@ -645,7 +1774,7 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                                                 EstimatedHours = 4,
                                                 StoryPoints = 1,
                                                 Priority = taskDto.Priority,
-                                                Status = "To Do",
+                                                Status = taskDto.Status,
                                                 Description = $"Triển khai '{strTitle}' theo kiến trúc giải pháp và đặc tả tài liệu.",
                                                 AssigneeName = taskDto.AssigneeName,
                                                 DocumentId = taskDto.DocumentId,
@@ -664,7 +1793,35 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
 
                         proposal.TotalStoryPoints = proposal.Tasks.Sum(t => t.StoryPoints);
                         proposal.TotalEstimatedHours = proposal.Tasks.Sum(t => t.EstimatedHours);
+                        if (wasRepairedFromTruncation &&
+                            !proposal.Warnings.Contains(truncationWarning, StringComparer.Ordinal))
+                        {
+                            proposal.Warnings.Add(truncationWarning);
+                        }
                         return proposal;
+                    }
+                    else if (preserveOnFailure != null && preserveOnFailure.Tasks.Count > 0)
+                    {
+                        var preservedFromReply = BuildPreservedProposalShell(sessionId, projectId, targetSprintId, preserveOnFailure);
+                        preservedFromReply.AssistantReply = !string.IsNullOrWhiteSpace(proposal.AssistantReply)
+                            ? proposal.AssistantReply
+                            : "Tôi đã giữ nguyên danh sách công việc hiện có để tránh mất dữ liệu. Bạn có thể mô tả cụ thể hơn thay đổi mong muốn hoặc nhấn chỉnh sửa trực tiếp trong bảng.";
+                        // Không có task lẫn lời giải thích: AI trả JSON vô dụng, đánh dấu để không lưu đè staging.
+                        if (string.IsNullOrWhiteSpace(proposal.AssistantReply))
+                        {
+                            preservedFromReply.FallbackReason = "AI trả kết quả không đọc được nên chưa chỉnh được đề xuất. Đề xuất hiện tại được giữ nguyên, hãy thử lại.";
+                        }
+                        var goalOverride = obj["sprintGoal"]?.GetValue<string>()?.Trim();
+                        if (!string.IsNullOrWhiteSpace(goalOverride))
+                        {
+                            preservedFromReply.SprintGoal = goalOverride;
+                        }
+                        if (wasRepairedFromTruncation &&
+                            !preservedFromReply.Warnings.Contains(truncationWarning, StringComparer.Ordinal))
+                        {
+                            preservedFromReply.Warnings.Add(truncationWarning);
+                        }
+                        return preservedFromReply;
                     }
                 }
             }
@@ -675,7 +1832,458 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
             Console.WriteLine($"[AiSprintDecomposition] Lỗi bóc tách JSON đề xuất: {ex.Message}");
         }
 
-        return null;
+        if (preserveOnFailure != null && preserveOnFailure.Tasks.Count > 0)
+        {
+            var preserved = BuildPreservedProposalShell(sessionId, projectId, targetSprintId, preserveOnFailure);
+            preserved.AssistantReply = "Tôi chưa nhận được cấu trúc cập nhật mới từ mô hình AI nên đã giữ nguyên danh sách công việc hiện có để tránh mất dữ liệu. Bạn có thể mô tả cụ thể hơn thay đổi mong muốn hoặc nhấn chỉnh sửa trực tiếp trong bảng.";
+            preserved.FallbackReason = "AI trả kết quả không đọc được nên chưa chỉnh được đề xuất. Đề xuất hiện tại được giữ nguyên, hãy thử lại.";
+            return preserved;
+        }
+
+        return CreateFallbackProposal(sessionId, projectId, targetSprintId, sourceDoc, userPrompt, availableDocs, activeConfig);
+    }
+
+    /// <summary>
+    /// Xây dựng chuỗi AiMessage đa lượt thực thụ (luân phiên User - Assistant - User) để LLM hiểu trọn vẹn mạch hội thoại trước đó
+    /// và giải quyết chính xác các đại từ/ngữ cảnh quy chiếu trước khi nhận prompt có cấu trúc của lượt hiện tại.
+    /// </summary>
+    private static List<AiMessage> BuildNativeConversationMessages(
+        IReadOnlyList<AiConversationTurnDto>? history,
+        string currentStructuredUserPrompt,
+        int maxPriorTurns = 6)
+    {
+        if (history == null || history.Count <= 1)
+        {
+            return [AiMessage.CreateUser(currentStructuredUserPrompt)];
+        }
+
+        var priorSlice = history
+            .Take(history.Count - 1)
+            .Where(t => !string.IsNullOrWhiteSpace(t.Content))
+            .TakeLast(maxPriorTurns)
+            .ToList();
+
+        if (priorSlice.Count == 0)
+        {
+            return [AiMessage.CreateUser(currentStructuredUserPrompt)];
+        }
+
+        var coalesced = new List<(bool IsUser, string Text)>();
+        for (int i = 0; i < priorSlice.Count; i++)
+        {
+            var turn = priorSlice[i];
+            var isUser = !string.Equals(turn.Role, "assistant", StringComparison.OrdinalIgnoreCase);
+            var maxLen = i >= priorSlice.Count - 2 ? 1200 : 450;
+            var body = turn.Content.Replace("\r\n", "\n").Trim();
+            if (body.Length > maxLen)
+            {
+                body = $"{body[..maxLen].TrimEnd()}\n...[đã rút gọn]";
+            }
+
+            string formatted;
+            if (!isUser)
+            {
+                formatted = StripLeakedMetaPrefix(body);
+            }
+            else if (!string.IsNullOrWhiteSpace(turn.FileName))
+            {
+                formatted = $"[Tệp đính kèm: {turn.FileName}] {body}";
+            }
+            else
+            {
+                formatted = body;
+            }
+
+            if (coalesced.Count > 0 && coalesced[^1].IsUser == isUser)
+            {
+                coalesced[^1] = (isUser, $"{coalesced[^1].Text}\n\n{formatted}");
+            }
+            else
+            {
+                coalesced.Add((isUser, formatted));
+            }
+        }
+
+        // Các nhà cung cấp (Gemini, Claude) yêu cầu lượt đầu tiên trong Messages phải là User
+        while (coalesced.Count > 0 && !coalesced[0].IsUser)
+        {
+            coalesced.RemoveAt(0);
+        }
+
+        var finalCurrentUserPrompt = currentStructuredUserPrompt;
+        if (coalesced.Count > 0 && coalesced[^1].IsUser)
+        {
+            var trailingUser = coalesced[^1].Text;
+            coalesced.RemoveAt(coalesced.Count - 1);
+            finalCurrentUserPrompt = $"[Ngữ cảnh câu hỏi trước chưa hoàn tất của người dùng: \"{trailingUser}\"]\n\n{currentStructuredUserPrompt}";
+        }
+
+        var messages = new List<AiMessage>(coalesced.Count + 1);
+        foreach (var entry in coalesced)
+        {
+            messages.Add(entry.IsUser
+                ? AiMessage.CreateUser(entry.Text)
+                : AiMessage.CreateAssistant(entry.Text));
+        }
+
+        messages.Add(AiMessage.CreateUser(finalCurrentUserPrompt));
+        return messages;
+    }
+
+    private static bool IsSprintTargetExplicitlyRequested(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text) || IsBacklogTargetRequested(text))
+        {
+            return false;
+        }
+
+        var lower = text.ToLowerInvariant();
+        return lower.Contains("sang sprint") ||
+               lower.Contains("vào sprint") ||
+               lower.Contains("cho sprint") ||
+               lower.Contains("lập sprint") ||
+               lower.Contains("lên kế hoạch sprint");
+    }
+
+    private static void ApplyConfigMetadata(AiSprintProposalDto proposal, ProjectActiveConfig? activeConfig)
+    {
+        if (activeConfig == null) return;
+        proposal.WorkflowName = activeConfig.WorkflowName;
+        proposal.InitialStatus = activeConfig.InitialStatusName;
+        proposal.AppliedWorkflowStatuses = activeConfig.Statuses.Select(s => s.Name).ToList();
+        proposal.AppliedPriorities = activeConfig.Priorities.Select(p => p.Name).ToList();
+        proposal.AppliedIssueTypes = activeConfig.ParentWorkItemTypes.Select(t => t.Name).ToList();
+        proposal.AppliedLabels = activeConfig.Labels.Select(l => l.Name).ToList();
+    }
+
+    public static string ClassifyConversationalIntent(
+        string? userPrompt,
+        string? docContent,
+        AiSprintProposalDto? existingProposal) =>
+        AiIntentClassifier.Classify(userPrompt, docContent, existingProposal);
+
+    private static bool ContainsTrueExportVerb(string text) =>
+        AiIntentClassifier.ContainsTrueExportVerb(text);
+
+    private static bool IsBacklogTargetRequested(string? text) =>
+        AiIntentClassifier.IsBacklogTargetRequested(text);
+
+    private static AiSprintProposalDto BuildPreservedProposalShell(
+        string sessionId,
+        Guid projectId,
+        Guid? targetSprintId,
+        AiSprintProposalDto? existingProposal)
+    {
+        if (existingProposal != null)
+        {
+            return new AiSprintProposalDto
+            {
+                SessionId = sessionId,
+                OrganizationId = existingProposal.OrganizationId,
+                ProjectId = projectId,
+                UserId = existingProposal.UserId,
+                TargetSprintId = targetSprintId ?? existingProposal.TargetSprintId,
+                SprintGoal = existingProposal.SprintGoal,
+                Rationale = existingProposal.Rationale,
+                RecommendedTarget = existingProposal.RecommendedTarget,
+                Tags = new List<string>(existingProposal.Tags ?? []),
+                TotalEstimatedHours = existingProposal.TotalEstimatedHours,
+                TotalStoryPoints = existingProposal.TotalStoryPoints,
+                WorkflowName = existingProposal.WorkflowName,
+                InitialStatus = existingProposal.InitialStatus,
+                AppliedWorkflowStatuses = new List<string>(existingProposal.AppliedWorkflowStatuses ?? []),
+                AppliedPriorities = new List<string>(existingProposal.AppliedPriorities ?? []),
+                AppliedIssueTypes = new List<string>(existingProposal.AppliedIssueTypes ?? []),
+                AppliedLabels = new List<string>(existingProposal.AppliedLabels ?? []),
+                Tasks = new List<ProposedTaskDto>(existingProposal.Tasks ?? []),
+                IndexedMemories = existingProposal.IndexedMemories?.Select(CloneMemoryAnchor).ToList() ?? [],
+                CreatedAtUtc = existingProposal.CreatedAtUtc
+            };
+        }
+
+        return new AiSprintProposalDto
+        {
+            SessionId = sessionId,
+            ProjectId = projectId,
+            TargetSprintId = targetSprintId,
+            SprintGoal = string.Empty,
+            Rationale = string.Empty,
+            Tasks = []
+        };
+    }
+
+    private static AiMemoryAnchorDto CloneMemoryAnchor(AiMemoryAnchorDto m) => new()
+    {
+        AnchorKey = m.AnchorKey,
+        TurnIndex = m.TurnIndex,
+        Category = m.Category,
+        Title = m.Title,
+        Keywords = m.Keywords,
+        Summary = m.Summary,
+        DetailContent = m.DetailContent,
+        CreatedAtUtc = m.CreatedAtUtc
+    };
+
+    private static string FormatConversationHistoryForPrompt(
+        IReadOnlyList<AiConversationTurnDto> history,
+        IReadOnlyList<AiMemoryAnchorDto> allMemories,
+        IReadOnlyList<AiMemoryAnchorDto> recalledMemories,
+        AiSprintProposalDto? existingProposal,
+        bool includeProposalTaskDetails = true) =>
+        AiIndexedMemoryEngine.FormatIndexedContextForPrompt(
+            history,
+            allMemories,
+            recalledMemories,
+            existingProposal,
+            includeProposalTaskDetails);
+
+    private async Task<string> BuildFocusedProjectQaAnswerAsync(
+        string question,
+        AiContextExecutionPlan contextPlan,
+        ProjectActiveConfig? activeConfig,
+        string? backlogStoriesJson,
+        string? sprintHistoryJson,
+        string? teamCapacitiesJson,
+        string? specHubExcerptsText,
+        IReadOnlyList<(Guid Id, string Name)> projectDocs,
+        IReadOnlyList<AiConversationTurnDto> history,
+        IReadOnlyList<AiMemoryAnchorDto> indexedMemories,
+        AiSprintProposalDto? existingProposal,
+        IProjectScopeContext scope,
+        string? model,
+        CancellationToken ct,
+        string? projectWorkItemsDigest = null)
+    {
+        var memoryContext = FormatConversationHistoryForPrompt(
+            history,
+            indexedMemories,
+            contextPlan.RecalledMemories,
+            existingProposal,
+            includeProposalTaskDetails: (existingProposal?.Tasks?.Count ?? 0) > 0 &&
+                (contextPlan.UseMemoryOnly ||
+                 AiIndexedMemoryEngine.MentionsProposalOrWorkItem(question.ToLowerInvariant()) ||
+                 existingProposal!.Tasks.Count <= 25));
+
+        var retrievedSections = new System.Text.StringBuilder();
+
+        if (!contextPlan.IsGreetingOrHelp)
+        {
+            if (activeConfig != null && contextPlan.NeedsActiveConfig)
+            {
+                var statuses = string.Join(" -> ", activeConfig.Statuses.Select(s => s.Name));
+                var priorities = string.Join(", ", activeConfig.Priorities.Select(p => p.Name));
+                var issueTypes = string.Join(", ", activeConfig.ParentWorkItemTypes.Select(t => t.Name));
+                var labels = activeConfig.Labels.Count > 0
+                    ? string.Join(", ", activeConfig.Labels.Select(l => l.Name))
+                    : "Chưa định nghĩa nhãn";
+
+                retrievedSections.AppendLine($"- Quy trình Workflow áp dụng: {activeConfig.WorkflowName} ({statuses}), khởi tạo mặc định: {activeConfig.InitialStatusName}");
+                retrievedSections.AppendLine($"- Mức ưu tiên áp dụng: {priorities}");
+                retrievedSections.AppendLine($"- Loại công việc áp dụng: {issueTypes}");
+                retrievedSections.AppendLine($"- Nhãn dự án: {labels}");
+            }
+
+            if (contextPlan.NeedsSpecHub || projectDocs.Count > 0)
+            {
+                var docNames = projectDocs.Count > 0
+                    ? string.Join(", ", projectDocs.Select(d => d.Name))
+                    : "Chưa có tài liệu trong Spec Hub";
+                retrievedSections.AppendLine($"- Danh sách tài liệu Spec Hub thực tế của dự án (CHỈ được trích dẫn đúng các tên tệp này): {docNames}");
+                if (!string.IsNullOrWhiteSpace(specHubExcerptsText))
+                {
+                    retrievedSections.AppendLine($"- Nội dung trích đoạn Spec Hub:\n{specHubExcerptsText}");
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(backlogStoriesJson))
+            {
+                retrievedSections.AppendLine($"- Kho Product Backlog hiện tại: {backlogStoriesJson}");
+            }
+
+            if (!string.IsNullOrWhiteSpace(projectWorkItemsDigest))
+            {
+                retrievedSections.AppendLine($"- Danh sách toàn bộ công việc thực tế trong dự án (bao gồm tất cả Sprint và kho Backlog, kèm người xử lý & trạng thái): {projectWorkItemsDigest}");
+            }
+
+            if (!string.IsNullOrWhiteSpace(sprintHistoryJson))
+            {
+                retrievedSections.AppendLine($"- Lịch sử & Danh sách tất cả Sprint (bao gồm Completed, Active và Future Sprint): {sprintHistoryJson}");
+            }
+
+            if (!string.IsNullOrWhiteSpace(teamCapacitiesJson))
+            {
+                retrievedSections.AppendLine($"- Năng lực thành viên: {teamCapacitiesJson}");
+            }
+        }
+
+        if (contextPlan.IsGreetingOrHelp)
+        {
+            return "Xin chào! Tôi là Trợ Lý AI Quản lý Dự án. Tôi có thể hỗ trợ bạn: (1) Tra cứu thông tin thực tế về Spec Hub, kho Backlog, Workflow và nhân sự dự án; (2) Phân tích biên bản họp hoặc tài liệu để lập kế hoạch Sprint và đẩy việc vào Backlog; (3) Tinh chỉnh đề xuất và xuất báo cáo Excel (.xlsx) theo đúng phạm vi bạn cần.";
+        }
+
+        try
+        {
+            var qaSystemInstruction = "Bạn là Trợ Lý AI Quản lý Dự án Scrum chuyên sâu. BẮT BUỘC: " +
+                "(1) Đọc nối tiếp mạch hội thoại đa lượt từ các lượt tin nhắn trước, tự động giải quyết đại từ/ngữ cảnh quy chiếu ('cái này', 'nó', 'phần trên', '#mem-X') khi đang hỏi về phiên trò chuyện; " +
+                "(2) ĐỘ CHÍNH XÁC TUYỆT ĐỐI THEO DỮ LIỆU THẬT (STRICT GROUND TRUTH): 'Dữ liệu thực tế vừa truy xuất' từ DB/MCP LUÔN là nguồn sự thật cao nhất. TUYỆT ĐỐI KHÔNG lấy nội dung hoặc trí nhớ của Sprint này (ví dụ Sprint 2) để trả lời cho Sprint khác (ví dụ Sprint 3), và TUYỆT ĐỐI KHÔNG lấy danh sách đề xuất AI (AI1, QLDA-AI1) thay cho công việc thật trong DB (ví dụ QLDA-1). Nếu một Sprint có 0 công việc trong DB hoặc công việc không tồn tại trong DB, phải nói trung thực; " +
+                "(3) CHỐNG DẪN DẮT SAI LỆCH & CHỐNG BỊA TÀI LIỆU: Không xác nhận tiền đề sai từ người dùng; khi trích dẫn Spec Hub chỉ nêu đúng tên tệp thực tế có trong dự án; " +
+                "(4) Trả lời ĐÚNG TRỌNG TÂM bằng tiếng Việt rành mạch, súc tích, dẫn chiếu cụ thể mã IssueKey / tên công việc / người xử lý / trạng thái / tên tệp Spec Hub; " +
+                "(5) TUYỆT ĐỐI KHÔNG mở đầu câu trả lời bằng '[Intent: ...]', không tự ý sinh JSON hay bịa đặt dữ liệu.";
+
+            var userContent = new System.Text.StringBuilder();
+            userContent.AppendLine($"Câu hỏi của người dùng: {question}");
+            if (!string.IsNullOrWhiteSpace(memoryContext))
+            {
+                userContent.AppendLine();
+                userContent.AppendLine(memoryContext);
+            }
+            if (retrievedSections.Length > 0)
+            {
+                userContent.AppendLine();
+                userContent.AppendLine("Dữ liệu thực tế vừa truy xuất có chọn lọc:");
+                userContent.Append(retrievedSections);
+            }
+
+            var qaPrompt = new AiPrompt
+            {
+                Model = model,
+                SystemInstruction = qaSystemInstruction,
+                Messages = BuildNativeConversationMessages(history, userContent.ToString().Trim(), maxPriorTurns: 6),
+                Temperature = 0.2,
+                MaxTokens = 2200
+            };
+
+            var res = await _aiClient.GenerateAsync(qaPrompt, scope, ct);
+            if (res.IsSuccess && !string.IsNullOrWhiteSpace(res.Content) && !res.Content.TrimStart().StartsWith('{'))
+            {
+                return StripLeakedMetaPrefix(res.Content);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "[BuildFocusedProjectQaAnswer] Sử dụng phản hồi dự phòng ngắn gọn");
+        }
+
+        if (contextPlan.IsGreetingOrHelp)
+        {
+            return "Chào bạn! Tôi là Trợ Lý AI Quản lý Dự án. Tôi có thể giúp bạn: (1) Tra cứu thông tin thực tế về Spec Hub, kho Backlog, Workflow và nhân sự dự án; (2) Phân tích biên bản họp để lập kế hoạch Sprint hoặc đẩy việc vào Backlog; (3) Tinh chỉnh đề xuất và xuất báo cáo Excel cho dự án.";
+        }
+
+        if (contextPlan.NeedsSpecHub && projectDocs.Count > 0)
+        {
+            return $"Danh sách tài liệu đặc tả thực tế trong Spec Hub của dự án:\n" +
+                   string.Join("\n", projectDocs.Select(d => $"- {d.Name}"));
+        }
+
+        if (existingProposal?.Tasks != null && existingProposal.Tasks.Count > 0 &&
+            (AiIndexedMemoryEngine.AsksAboutCurrentProposalOrSession(question.ToLowerInvariant(), existingProposal) ||
+             contextPlan.UseMemoryOnly))
+        {
+            var sbTasks = new System.Text.StringBuilder();
+            sbTasks.AppendLine($"Dưới đây là chi tiết **{existingProposal.Tasks.Count} công việc đề xuất** ({existingProposal.TotalStoryPoints} SP · {existingProposal.TotalEstimatedHours} giờ) cho mục tiêu **{existingProposal.SprintGoal}**:");
+            for (int idx = 0; idx < existingProposal.Tasks.Count; idx++)
+            {
+                var t = existingProposal.Tasks[idx];
+                var backlogNote = !string.IsNullOrWhiteSpace(t.SourceBacklogIssueKey) ? $" · Từ Backlog: `{t.SourceBacklogIssueKey}`" : string.Empty;
+                sbTasks.AppendLine();
+                sbTasks.AppendLine($"### {idx + 1}. {t.Title}");
+                sbTasks.AppendLine($"- **Phân loại & Khối lượng**: `{t.Type}` · Mức ưu tiên: `{t.Priority}` · `{t.StoryPoints} SP` ({t.EstimatedHours}h) · Trạng thái: `{t.Status}` · Phụ trách: **{t.AssigneeName ?? "Chưa gán"}**{backlogNote}");
+                if (!string.IsNullOrWhiteSpace(t.Description))
+                {
+                    sbTasks.AppendLine($"- **Nội dung mô tả**: {t.Description}");
+                }
+                if (t.AcceptanceCriteria != null && t.AcceptanceCriteria.Count > 0)
+                {
+                    sbTasks.AppendLine($"- **Tiêu chí nghiệm thu**: {string.Join("; ", t.AcceptanceCriteria)}");
+                }
+                if (t.Subtasks != null && t.Subtasks.Count > 0)
+                {
+                    sbTasks.AppendLine($"- **Việc con ({t.Subtasks.Count})**: {string.Join("; ", t.Subtasks.Select(s => $"{s.Title} ({s.Role}, {s.EstimatedHours}h, {s.AssigneeName ?? "Chưa gán"})"))}");
+                }
+            }
+            return sbTasks.ToString().Trim();
+        }
+
+        if (contextPlan.UseMemoryOnly && contextPlan.RecalledMemories.Count > 0)
+        {
+            return string.Join("\n", contextPlan.RecalledMemories.Select(m => $"- [{m.AnchorKey}] {m.Title}: {m.Summary}"));
+        }
+
+        if (activeConfig != null)
+        {
+            var statuses = string.Join(" -> ", activeConfig.Statuses.Select(s => s.Name));
+            var priorities = string.Join(", ", activeConfig.Priorities.Select(p => p.Name));
+            return $"Thông tin cấu hình hiện hành của dự án ({activeConfig.WorkflowName}):\n- Trạng thái: {statuses} (Khởi tạo: {activeConfig.InitialStatusName})\n- Mức ưu tiên: {priorities}";
+        }
+
+        return "Tôi đã tiếp nhận câu hỏi của bạn dựa trên ngữ cảnh hiện có của phiên làm việc.";
+    }
+
+    /// <summary>
+    /// Xác định danh sách tài liệu Spec Hub / trích dẫn đặc tả thực tế gắn với lượt trả lời tra cứu (project_qa)
+    /// để giao diện hiển thị nút mở xem trực tiếp tài liệu ngay trong khung hội thoại (giống như trong chi tiết Task).
+    /// </summary>
+    private static List<string> ResolveTurnDocumentCitations(
+        string turnIntent,
+        string? userText,
+        string? assistantReply,
+        IReadOnlyList<(Guid Id, string Name)> projectDocs,
+        AiSprintProposalDto targetProposal)
+    {
+        var results = new List<string>();
+        if (turnIntent != "project_qa")
+        {
+            return results;
+        }
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void AddCitation(string? rawCite)
+        {
+            if (string.IsNullOrWhiteSpace(rawCite)) return;
+            var trimmed = rawCite.Trim();
+            if (trimmed.Length > 0 && seen.Add(trimmed))
+            {
+                results.Add(trimmed);
+            }
+        }
+
+        var lowerUser = (userText ?? string.Empty).ToLowerInvariant();
+        var lowerReply = (assistantReply ?? string.Empty).ToLowerInvariant();
+        var mentionsDocsInQuery = AiIndexedMemoryEngine.MentionsSpecHub(lowerUser);
+
+        // 1. Kiểm tra từng tệp thực tế trong Spec Hub của dự án
+        if (projectDocs != null && projectDocs.Count > 0)
+        {
+            foreach (var doc in projectDocs)
+            {
+                if (string.IsNullOrWhiteSpace(doc.Name)) continue;
+                var fileName = doc.Name.Trim();
+                var baseName = Path.GetFileNameWithoutExtension(fileName).Trim();
+                bool mentionedInReply = lowerReply.Contains(fileName.ToLowerInvariant()) ||
+                                        (baseName.Length >= 4 && lowerReply.Contains(baseName.ToLowerInvariant()));
+                if (mentionedInReply || mentionsDocsInQuery)
+                {
+                    AddCitation(fileName);
+                }
+            }
+        }
+
+        // 2. Bổ sung các trích dẫn phân đoạn cụ thể đang gắn trên công việc đề xuất trong phiên nếu câu hỏi/trả lời nhắc tới
+        if (targetProposal.Tasks != null && targetProposal.Tasks.Count > 0)
+        {
+            foreach (var cite in targetProposal.Tasks.SelectMany(t => t.DocumentCitations ?? []))
+            {
+                var docPart = cite.Split([" - ", " – ", " — ", ":"], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                                  .FirstOrDefault();
+                if (!string.IsNullOrWhiteSpace(docPart) &&
+                    (lowerReply.Contains(docPart.ToLowerInvariant()) || mentionsDocsInQuery))
+                {
+                    AddCitation(cite);
+                }
+            }
+        }
+
+        return results.Take(10).ToList();
     }
 
     private static AiSprintProposalDto CreateFallbackProposal(
@@ -684,8 +2292,14 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
         Guid? targetSprintId,
         string sourceDoc,
         string? userPrompt = null,
-        IReadOnlyList<(Guid Id, string Name)>? availableDocs = null)
+        IReadOnlyList<(Guid Id, string Name)>? availableDocs = null,
+        ProjectActiveConfig? activeConfig = null)
     {
+        var initialStatus = activeConfig?.InitialStatusName ?? "To Do";
+        var highPrio = activeConfig?.ResolvePriorityName("High") ?? "High";
+        var defaultPrio = activeConfig?.GetDefaultPriorityName() ?? "Medium";
+        var storyType = activeConfig?.ResolveIssueTypeName("Story") ?? "Story";
+        var taskType = activeConfig?.ResolveIssueTypeName("Task") ?? "Task";
         var cleanDoc = (sourceDoc ?? string.Empty).Trim();
         var lines = cleanDoc.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
@@ -735,11 +2349,12 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                     EpicTitle = "Core Feature Implementation",
                     Title = task1Title,
                     Description = $"Thiết kế kiến trúc giải pháp, cấu hình dữ liệu và xây dựng các luồng xử lý nghiệp vụ cho '{featureName}'.",
-                    Type = "Story",
-                    Priority = "High",
+                    Type = storyType,
+                    Priority = highPrio,
+                    Status = initialStatus,
                     StoryPoints = 5,
                     EstimatedHours = 16,
-                    Tags = new List<string> { "#Backend", "#API" },
+                    Tags = new List<string> { "Backend", "API" },
                     AcceptanceCriteria = new List<string>
                     {
                         "API phản hồi đúng định dạng JSON",
@@ -758,8 +2373,8 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                             Role = "Backend",
                             EstimatedHours = 8,
                             StoryPoints = 1,
-                            Priority = "High",
-                            Status = "To Do",
+                            Priority = highPrio,
+                            Status = initialStatus,
                             Description = "Thiết kế các API Endpoints và cấu hình Entity Framework Core DbContext mapping theo tài liệu kiến trúc.",
                             AcceptanceCriteria = new List<string>
                             {
@@ -776,8 +2391,8 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                             Role = "QA",
                             EstimatedHours = 8,
                             StoryPoints = 1,
-                            Priority = "Medium",
-                            Status = "To Do",
+                            Priority = defaultPrio,
+                            Status = initialStatus,
                             Description = "Viết kịch bản kiểm thử đơn vị xUnit và kiểm thử tích hợp cho luồng xử lý Backend.",
                             AcceptanceCriteria = new List<string>
                             {
@@ -795,11 +2410,12 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                     EpicTitle = "User Interface & Experience",
                     Title = "Xây dựng giao diện tương tác người dùng",
                     Description = "Phát triển component giao diện Angular tương thích đa màn hình.",
-                    Type = "Story",
-                    Priority = "High",
+                    Type = storyType,
+                    Priority = highPrio,
+                    Status = initialStatus,
                     StoryPoints = 5,
                     EstimatedHours = 16,
-                    Tags = new List<string> { "#Frontend", "#Angular" },
+                    Tags = new List<string> { "Frontend", "Angular" },
                     AcceptanceCriteria = new List<string>
                     {
                         "Giao diện responsive không bị tràn lề",
@@ -818,8 +2434,8 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                             Role = "Frontend",
                             EstimatedHours = 10,
                             StoryPoints = 1,
-                            Priority = "High",
-                            Status = "To Do",
+                            Priority = highPrio,
+                            Status = initialStatus,
                             Description = "Triển khai Angular standalone component và quản lý trạng thái bằng Signal state phản ứng linh hoạt.",
                             AcceptanceCriteria = new List<string>
                             {
@@ -836,8 +2452,8 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                             Role = "QA",
                             EstimatedHours = 6,
                             StoryPoints = 1,
-                            Priority = "Medium",
-                            Status = "To Do",
+                            Priority = defaultPrio,
+                            Status = initialStatus,
                             Description = "Viết kịch bản kiểm thử đầu cuối E2E với Playwright kiểm tra luồng người dùng và độ phản hồi.",
                             AcceptanceCriteria = new List<string>
                             {
@@ -855,11 +2471,12 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                     EpicTitle = "Quality Assurance & Security",
                     Title = "Kiểm thử bảo mật và rà soát Zero-Secret-Leakage",
                     Description = "Audit bảo mật và chạy toàn bộ test suite.",
-                    Type = "Task",
-                    Priority = "Medium",
+                    Type = taskType,
+                    Priority = defaultPrio,
+                    Status = initialStatus,
                     StoryPoints = 3,
                     EstimatedHours = 8,
-                    Tags = new List<string> { "#Security", "#QA" },
+                    Tags = new List<string> { "Security", "QA" },
                     AcceptanceCriteria = new List<string>
                     {
                         "Không có secret/key/URL/IP hardcode trong repo",
@@ -877,8 +2494,8 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                             Role = "DevOps",
                             EstimatedHours = 4,
                             StoryPoints = 1,
-                            Priority = "High",
-                            Status = "To Do",
+                            Priority = highPrio,
+                            Status = initialStatus,
                             Description = "Quét tự động toàn bộ source code kiểm tra leak secret và kiểm tra cấu hình an toàn.",
                             AcceptanceCriteria = new List<string>
                             {
@@ -895,8 +2512,8 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                             Role = "QA",
                             EstimatedHours = 4,
                             StoryPoints = 1,
-                            Priority = "Medium",
-                            Status = "To Do",
+                            Priority = defaultPrio,
+                            Status = initialStatus,
                             Description = "Chạy kiểm thử hồi quy toàn diện các tính năng đã phát hành của Sprint.",
                             AcceptanceCriteria = new List<string>
                             {
@@ -911,12 +2528,13 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
             }
         };
 
+        ApplyConfigMetadata(proposal, activeConfig);
         proposal.TotalStoryPoints = proposal.Tasks.Sum(t => t.StoryPoints);
         proposal.TotalEstimatedHours = proposal.Tasks.Sum(t => t.EstimatedHours);
         return proposal;
     }
 
-    private static string ExtractJsonObject(string raw)
+    internal static string ExtractJsonObject(string raw)
     {
         var cleaned = raw.Trim();
         if (cleaned.StartsWith("```json", StringComparison.OrdinalIgnoreCase)) cleaned = cleaned[7..];
@@ -931,6 +2549,348 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
             return cleaned.Substring(firstBrace, lastBrace - firstBrace + 1);
         }
         return cleaned;
+    }
+
+    private sealed class JsonRepairFrame
+    {
+        public char Kind { get; init; }
+        public int Phase { get; set; }
+        public int CompletedObjectItems { get; set; }
+    }
+
+    /// <summary>
+    /// Phục hồi chuỗi JSON đề xuất Sprint bị cắt cụt giữa chừng khi chạm giới hạn MaxTokens:
+    /// lùi về ranh giới phần tử hoàn chỉnh gần nhất, đóng chuỗi đang mở (nếu hợp lệ) và đóng các ngoặc `]`/`}` còn thiếu theo stack cú pháp.
+    /// </summary>
+    internal static bool TryRepairTruncatedJson(string? rawJson, out string repairedJson)
+    {
+        repairedJson = string.Empty;
+        if (string.IsNullOrWhiteSpace(rawJson))
+        {
+            return false;
+        }
+
+        var cleaned = rawJson.Trim();
+        if (cleaned.StartsWith("```json", StringComparison.OrdinalIgnoreCase)) cleaned = cleaned[7..];
+        else if (cleaned.StartsWith("```")) cleaned = cleaned[3..];
+        if (cleaned.EndsWith("```")) cleaned = cleaned[..^3];
+        cleaned = cleaned.Trim();
+
+        var firstBrace = cleaned.IndexOf('{');
+        if (firstBrace < 0)
+        {
+            return false;
+        }
+
+        var candidate = cleaned[firstBrace..].TrimEnd();
+        var stack = new List<JsonRepairFrame>();
+        var checkpoints = new List<(int CutIndex, string Suffix, bool IsContainerEnd)>();
+
+        bool inString = false;
+        bool escaped = false;
+        bool currentStringIsValue = false;
+        int openCurly = 0, closeCurly = 0, openBracket = 0, closeBracket = 0;
+
+        static string BuildSuffix(List<JsonRepairFrame> frames)
+        {
+            if (frames.Count == 0) return string.Empty;
+            var chars = new char[frames.Count];
+            for (int k = 0; k < frames.Count; k++)
+            {
+                chars[k] = frames[frames.Count - 1 - k].Kind == '{' ? '}' : ']';
+            }
+            return new string(chars);
+        }
+
+        static bool CanParseValidObject(string json)
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(json);
+                return doc.RootElement.ValueKind == JsonValueKind.Object;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        int i = 0;
+        bool syntaxAbort = false;
+        while (i < candidate.Length)
+        {
+            char ch = candidate[i];
+            if (inString)
+            {
+                if (escaped)
+                {
+                    escaped = false;
+                    i++;
+                    continue;
+                }
+                if (ch == '\\')
+                {
+                    escaped = true;
+                    i++;
+                    continue;
+                }
+                if (ch == '"')
+                {
+                    inString = false;
+                    if (stack.Count > 0)
+                    {
+                        var top = stack[^1];
+                        if (top.Kind == '{')
+                        {
+                            if (top.Phase == 0) top.Phase = 1;
+                            else if (top.Phase == 2)
+                            {
+                                top.Phase = 3;
+                                checkpoints.Add((i + 1, BuildSuffix(stack), false));
+                            }
+                        }
+                        else
+                        {
+                            top.Phase = 1;
+                            checkpoints.Add((i + 1, BuildSuffix(stack), false));
+                        }
+                    }
+                    i++;
+                    continue;
+                }
+                i++;
+                continue;
+            }
+
+            if (char.IsWhiteSpace(ch))
+            {
+                i++;
+                continue;
+            }
+
+            if (ch == '"')
+            {
+                if (stack.Count == 0) { syntaxAbort = true; break; }
+                var top = stack[^1];
+                currentStringIsValue = top.Kind == '[' || (top.Kind == '{' && top.Phase == 2);
+                inString = true;
+                escaped = false;
+                i++;
+                continue;
+            }
+
+            if (ch == '{')
+            {
+                if (stack.Count > 0)
+                {
+                    var top = stack[^1];
+                    if (!((top.Kind == '[' && top.Phase == 0) || (top.Kind == '{' && top.Phase == 2)))
+                    {
+                        syntaxAbort = true;
+                        break;
+                    }
+                }
+                openCurly++;
+                stack.Add(new JsonRepairFrame { Kind = '{', Phase = 0 });
+                i++;
+                continue;
+            }
+
+            if (ch == '[')
+            {
+                if (stack.Count == 0) { syntaxAbort = true; break; }
+                var top = stack[^1];
+                if (!((top.Kind == '[' && top.Phase == 0) || (top.Kind == '{' && top.Phase == 2)))
+                {
+                    syntaxAbort = true;
+                    break;
+                }
+                openBracket++;
+                stack.Add(new JsonRepairFrame { Kind = '[', Phase = 0 });
+                checkpoints.Add((i + 1, BuildSuffix(stack), true));
+                i++;
+                continue;
+            }
+
+            if (ch == ':')
+            {
+                if (stack.Count == 0 || stack[^1].Kind != '{' || stack[^1].Phase != 1)
+                {
+                    syntaxAbort = true;
+                    break;
+                }
+                stack[^1].Phase = 2;
+                i++;
+                continue;
+            }
+
+            if (ch == ',')
+            {
+                if (stack.Count == 0) { syntaxAbort = true; break; }
+                var top = stack[^1];
+                if ((top.Kind == '{' && top.Phase == 3) || (top.Kind == '[' && top.Phase == 1))
+                {
+                    top.Phase = 0;
+                    i++;
+                    continue;
+                }
+                syntaxAbort = true;
+                break;
+            }
+
+            if (ch == '}')
+            {
+                closeCurly++;
+                if (stack.Count == 0 || stack[^1].Kind != '{' || (stack[^1].Phase != 0 && stack[^1].Phase != 3))
+                {
+                    syntaxAbort = true;
+                    break;
+                }
+                stack.RemoveAt(stack.Count - 1);
+                if (stack.Count > 0)
+                {
+                    var parent = stack[^1];
+                    if (parent.Kind == '{') parent.Phase = 3;
+                    else
+                    {
+                        parent.Phase = 1;
+                        parent.CompletedObjectItems++;
+                    }
+                    checkpoints.Add((i + 1, BuildSuffix(stack), true));
+                }
+                else
+                {
+                    checkpoints.Add((i + 1, string.Empty, true));
+                    break;
+                }
+                i++;
+                continue;
+            }
+
+            if (ch == ']')
+            {
+                closeBracket++;
+                if (stack.Count == 0 || stack[^1].Kind != '[' || (stack[^1].Phase != 0 && stack[^1].Phase != 1))
+                {
+                    syntaxAbort = true;
+                    break;
+                }
+                stack.RemoveAt(stack.Count - 1);
+                if (stack.Count > 0)
+                {
+                    var parent = stack[^1];
+                    parent.Phase = parent.Kind == '{' ? 3 : 1;
+                    checkpoints.Add((i + 1, BuildSuffix(stack), true));
+                }
+                i++;
+                continue;
+            }
+
+            if (stack.Count > 0)
+            {
+                var top = stack[^1];
+                if (!((top.Kind == '[' && top.Phase == 0) || (top.Kind == '{' && top.Phase == 2)))
+                {
+                    syntaxAbort = true;
+                    break;
+                }
+            }
+
+            int tokenStart = i;
+            while (i < candidate.Length && candidate[i] != ',' && candidate[i] != '}' && candidate[i] != ']' && !char.IsWhiteSpace(candidate[i]))
+            {
+                i++;
+            }
+            var literal = candidate[tokenStart..i];
+            bool isCompletePrimitive =
+                literal == "true" || literal == "false" || literal == "null" ||
+                (decimal.TryParse(literal, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out _)
+                 && !literal.EndsWith('.') && !literal.EndsWith('-') && !literal.EndsWith('+'));
+            if (!isCompletePrimitive)
+            {
+                break;
+            }
+
+            if (stack.Count > 0)
+            {
+                var top = stack[^1];
+                top.Phase = top.Kind == '{' ? 3 : 1;
+                checkpoints.Add((i, BuildSuffix(stack), false));
+            }
+        }
+
+        bool isTruncated = stack.Count > 0 || inString || openCurly > closeCurly || openBracket > closeBracket;
+        if (!isTruncated && !syntaxAbort)
+        {
+            return false;
+        }
+
+        string? closedOpenStringCandidate = null;
+        if (!syntaxAbort && inString && currentStringIsValue && stack.Count > 0)
+        {
+            var trimmed = candidate;
+            if (escaped && trimmed.Length > 0)
+            {
+                trimmed = trimmed[..^1];
+            }
+            else
+            {
+                // Tránh cắt dở chuỗi unicode escape \uXX cuối cùng
+                var tailCount = Math.Min(6, trimmed.Length);
+                var uIdx = trimmed.LastIndexOf("\\u", trimmed.Length - 1, tailCount, StringComparison.Ordinal);
+                if (uIdx >= 0 && trimmed.Length - uIdx < 6)
+                {
+                    trimmed = trimmed[..uIdx];
+                }
+            }
+            closedOpenStringCandidate = trimmed + "\"" + BuildSuffix(stack);
+        }
+
+        bool preferCompletedSibling = stack.Count >= 2 &&
+                                      stack[^1].Kind == '{' &&
+                                      stack[^2].Kind == '[' &&
+                                      stack[^2].CompletedObjectItems > 0;
+
+        if (!preferCompletedSibling && closedOpenStringCandidate != null && CanParseValidObject(closedOpenStringCandidate))
+        {
+            repairedJson = closedOpenStringCandidate;
+            return true;
+        }
+
+        for (int idx = checkpoints.Count - 1; idx >= 0; idx--)
+        {
+            var cp = checkpoints[idx];
+            if (preferCompletedSibling && !cp.IsContainerEnd)
+            {
+                continue;
+            }
+
+            var assembled = candidate[..cp.CutIndex] + cp.Suffix;
+            if (CanParseValidObject(assembled))
+            {
+                repairedJson = assembled;
+                return true;
+            }
+        }
+
+        for (int idx = checkpoints.Count - 1; idx >= 0; idx--)
+        {
+            var cp = checkpoints[idx];
+            var assembled = candidate[..cp.CutIndex] + cp.Suffix;
+            if (CanParseValidObject(assembled))
+            {
+                repairedJson = assembled;
+                return true;
+            }
+        }
+
+        if (closedOpenStringCandidate != null && CanParseValidObject(closedOpenStringCandidate))
+        {
+            repairedJson = closedOpenStringCandidate;
+            return true;
+        }
+
+        return false;
     }
 
     private sealed class TeamMemberProfile
@@ -1171,7 +3131,140 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
         return pool[0];
     }
 
-    private static ProposedTaskDto ParseSingleTask(string rawJson, ProposedTaskDto existing)
+    private async Task<List<(Guid Id, string Name)>> LoadProjectDocMetasAsync(Guid projectId, CancellationToken ct)
+    {
+        try
+        {
+            var rawDocs = await _planningDb.ProjectDocuments.AsNoTracking()
+                .Where(d => d.ProjectId == projectId && !d.IsDirectory)
+                .OrderByDescending(d => d.UpdatedAt)
+                .Take(12)
+                .Select(d => new { d.Id, Name = string.IsNullOrEmpty(d.Name) ? d.Title : d.Name, d.Extension })
+                .ToListAsync(ct);
+
+            return rawDocs
+                .Where(d => (d.Extension ?? string.Empty).ToLowerInvariant() is not (".png" or ".jpg" or ".jpeg" or ".gif" or ".webp"))
+                .Select(d => (d.Id, d.Name))
+                .ToList();
+        }
+        catch
+        {
+            return [];
+        }
+    }
+
+    private static decimal NormalizeFibonacciSp(decimal rawSp, int maxSp = 13)
+    {
+        if (rawSp <= 0m) return 1m;
+        int[] fib = maxSp <= 5 ? [1, 2, 3, 5] : [1, 2, 3, 5, 8, 13];
+        var capped = Math.Min(rawSp, maxSp);
+        var best = fib[0];
+        var bestDist = Math.Abs(capped - best);
+        for (var i = 1; i < fib.Length; i++)
+        {
+            var dist = Math.Abs(capped - fib[i]);
+            if (dist <= bestDist)
+            {
+                best = fib[i];
+                bestDist = dist;
+            }
+        }
+        return best;
+    }
+
+    private static string SafeText(string? input, string fallback)
+    {
+        var cleaned = InputGuardrail.StripUnsafeHtmlOrScript(input);
+        return string.IsNullOrWhiteSpace(cleaned) ? fallback : cleaned;
+    }
+
+    private static string? CleanOptionalText(string? input)
+    {
+        var cleaned = InputGuardrail.StripUnsafeHtmlOrScript(input);
+        return string.IsNullOrWhiteSpace(cleaned) ? null : cleaned;
+    }
+
+    private static List<string> ParseCitationArray(System.Text.Json.Nodes.JsonNode? citeNode)
+    {
+        if (citeNode is System.Text.Json.Nodes.JsonArray cArr)
+        {
+            return cArr.Select(x => InputGuardrail.StripUnsafeHtmlOrScript(x?.GetValue<string>()))
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .ToList();
+        }
+        if (citeNode != null)
+        {
+            return citeNode.ToString()
+                .Split(['\n', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(InputGuardrail.StripUnsafeHtmlOrScript)
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .ToList();
+        }
+        return [];
+    }
+
+    private static (Guid? DocId, List<string> Citations) NormalizeSpecHubCitations(
+        IReadOnlyList<string>? rawCitations,
+        IReadOnlyList<(Guid Id, string Name)>? availableDocs,
+        int fallbackDocIndex)
+    {
+        var clean = rawCitations?
+            .Select(InputGuardrail.StripUnsafeHtmlOrScript)
+            .Where(c => !string.IsNullOrWhiteSpace(c))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList() ?? [];
+
+        static bool LooksLikeSpecFileRef(string s) =>
+            s.Contains(".md", StringComparison.OrdinalIgnoreCase) ||
+            s.Contains(".docx", StringComparison.OrdinalIgnoreCase) ||
+            s.Contains(".pdf", StringComparison.OrdinalIgnoreCase) ||
+            s.Contains(".xlsx", StringComparison.OrdinalIgnoreCase) ||
+            s.Contains(".txt", StringComparison.OrdinalIgnoreCase) ||
+            s.Contains("spec hub", StringComparison.OrdinalIgnoreCase) ||
+            s.Contains("tài liệu đặc tả", StringComparison.OrdinalIgnoreCase) ||
+            s.Contains("quy chuẩn ui/ux", StringComparison.OrdinalIgnoreCase);
+
+        if (availableDocs != null)
+        {
+            Guid? matchedDocId = null;
+            var verified = new List<string>();
+            foreach (var cite in clean)
+            {
+                var matched = availableDocs.FirstOrDefault(d =>
+                    !string.IsNullOrWhiteSpace(d.Name) &&
+                    (cite.Contains(d.Name, StringComparison.OrdinalIgnoreCase) ||
+                     cite.Contains(Path.GetFileNameWithoutExtension(d.Name), StringComparison.OrdinalIgnoreCase)));
+                if (matched != default)
+                {
+                    matchedDocId ??= matched.Id;
+                    verified.Add(cite);
+                }
+                else if (!LooksLikeSpecFileRef(cite))
+                {
+                    verified.Add(cite);
+                }
+            }
+
+            if (verified.Count == 0 && availableDocs.Count > 0 && fallbackDocIndex >= 0)
+            {
+                var assignedDoc = availableDocs[fallbackDocIndex % availableDocs.Count];
+                matchedDocId = assignedDoc.Id;
+                verified.Add($"{assignedDoc.Name} - Mục Phần II");
+            }
+
+            return (matchedDocId, verified);
+        }
+
+        return (null, clean.Where(c => !LooksLikeSpecFileRef(c)).ToList());
+    }
+
+    private static ProposedTaskDto ParseSingleTask(
+        string rawJson,
+        ProposedTaskDto existing,
+        ProjectActiveConfig? activeConfig = null,
+        IReadOnlyList<(Guid Id, string Name)>? availableDocs = null,
+        string? teamCapacitiesJson = null,
+        string? safeFeedback = null)
     {
         try
         {
@@ -1183,12 +3276,85 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
             if (parsed != null)
             {
                 parsed.Id = existing.Id;
+                parsed.SourceBacklogIssueId ??= existing.SourceBacklogIssueId;
+                parsed.SourceBacklogIssueKey ??= existing.SourceBacklogIssueKey;
+                parsed.Title = SafeText(parsed.Title, existing.Title);
+                parsed.Description = SafeText(parsed.Description, existing.Description);
+                parsed.AiRationale = SafeText(parsed.AiRationale, existing.AiRationale ?? "Tinh chỉnh theo cấu hình dự án.");
+                parsed.StoryPoints = NormalizeFibonacciSp(parsed.StoryPoints <= 0 ? existing.StoryPoints : parsed.StoryPoints, maxSp: 13);
+                parsed.EstimatedHours = Math.Clamp(parsed.EstimatedHours <= 0 ? parsed.StoryPoints * 4m : parsed.EstimatedHours, 1m, 120m);
+                parsed.RemainingHours = parsed.EstimatedHours;
+                if (parsed.AcceptanceCriteria != null)
+                {
+                    parsed.AcceptanceCriteria = parsed.AcceptanceCriteria
+                        .Select(InputGuardrail.StripUnsafeHtmlOrScript)
+                        .Where(x => !string.IsNullOrWhiteSpace(x))
+                        .ToList();
+                }
+
+                if (activeConfig != null)
+                {
+                    parsed.Type = activeConfig.ResolveIssueTypeName(parsed.Type);
+                    parsed.Priority = activeConfig.ResolvePriorityName(parsed.Priority);
+                    parsed.Status = activeConfig.ResolveStatusName(parsed.Status);
+                }
+
+                var (docId, cites) = NormalizeSpecHubCitations(parsed.DocumentCitations, availableDocs, fallbackDocIndex: -1);
+                parsed.DocumentId = docId ?? existing.DocumentId;
+                parsed.DocumentCitations = cites.Count > 0 ? cites : existing.DocumentCitations;
+
+                if (!string.IsNullOrWhiteSpace(teamCapacitiesJson))
+                {
+                    try
+                    {
+                        var members = JsonSerializer.Deserialize<List<TeamMemberProfile>>(teamCapacitiesJson, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? [];
+                        if (members.Count > 0)
+                        {
+                            var matched = MatchBestMemberForTask(parsed, members, new HashSet<Guid>());
+                            parsed.AssigneeUserId = matched.UserId;
+                            parsed.AssigneeName = matched.DisplayName;
+                        }
+                    }
+                    catch { }
+                }
+
+                foreach (var sub in parsed.Subtasks)
+                {
+                    sub.Title = SafeText(sub.Title, "Công việc con");
+                    sub.Description = SafeText(sub.Description, sub.Title);
+                    sub.StoryPoints = (int)NormalizeFibonacciSp(sub.StoryPoints <= 0 ? 1m : sub.StoryPoints, maxSp: 5);
+                    sub.EstimatedHours = Math.Clamp(sub.EstimatedHours <= 0 ? 4m : sub.EstimatedHours, 0.5m, 80m);
+                    if (activeConfig != null)
+                    {
+                        sub.Priority = activeConfig.ResolvePriorityName(sub.Priority);
+                        sub.Status = activeConfig.ResolveStatusName(sub.Status);
+                    }
+                    var (sDocId, sCites) = NormalizeSpecHubCitations(sub.DocumentCitations, availableDocs, fallbackDocIndex: -1);
+                    sub.DocumentId = sDocId ?? parsed.DocumentId;
+                    sub.DocumentCitations = sCites.Count > 0 ? sCites : parsed.DocumentCitations.ToList();
+                }
+
                 return parsed;
             }
         }
         catch { }
 
-        existing.Description += $"\n[Đã ghi nhận yêu cầu: {rawJson}]";
+        var noteText = string.IsNullOrWhiteSpace(safeFeedback) ? "Cập nhật nội dung công việc" : (safeFeedback.Length > 240 ? safeFeedback[..240] : safeFeedback);
+        existing.Description = $"{existing.Description}\n[Đã ghi nhận yêu cầu: {noteText}]".Trim();
         return existing;
+    }
+
+    private static string StripLeakedMetaPrefix(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return string.Empty;
+        }
+
+        return System.Text.RegularExpressions.Regex.Replace(
+            text.TrimStart(),
+            @"^(?:\[(?:Intent|Trợ lý)\s*:[^\]]*\]\s*)+",
+            string.Empty,
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase).Trim();
     }
 }

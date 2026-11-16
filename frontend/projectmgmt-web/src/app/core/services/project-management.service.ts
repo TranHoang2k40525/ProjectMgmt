@@ -381,7 +381,7 @@ export interface EpicItem {
   key: string;
   color: string;
   description?: string;
-  status: 'In Progress' | 'Done' | 'To Do';
+  status: string;
 }
 
 export interface CustomIssueType {
@@ -441,6 +441,11 @@ export interface WorkItem {
   activities?: TaskActivity[];
   attachments?: { id: string; fileName: string; fileSizeBytes: number }[];
   criteria?: { id: string; content: string; isMet: boolean }[];
+  aiRationale?: string | null;
+  subtaskRole?: string | null;
+  documentCitations?: string[];
+  specLinks?: { documentId: string; documentTitle: string; fileName?: string; excerpt?: string | null }[];
+  requiredSkills?: string[];
 }
 
 @Injectable({ providedIn: 'root' })
@@ -458,8 +463,43 @@ export class ProjectManagementService {
   };
   readonly currentProject = signal<Project>(this.emptyProject);
   readonly hasActiveProject = computed(() => !!this.currentProject().id && this.currentProject().id.trim() !== '');
+  readonly currentProjectPermissions = signal<string[] | null>(null);
+
+  hasProjectPermission(code: string): boolean {
+    const perms = this.currentProjectPermissions();
+    return !!perms && perms.includes(code);
+  }
+
+  readonly canCreateIssue = computed(() => this.hasProjectPermission('issue.create'));
+  readonly canEditIssue = computed(() => this.hasProjectPermission('issue.update'));
+  readonly canDeleteIssue = computed(() => this.hasProjectPermission('issue.delete'));
+  readonly canTransitionIssue = computed(() => this.hasProjectPermission('issue.transition'));
+  readonly canAssignIssue = computed(() => this.hasProjectPermission('issue.assign'));
+  readonly canRankBacklog = computed(() => this.hasProjectPermission('backlog.rank'));
+  readonly canManageSprints = computed(() =>
+    this.hasProjectPermission('sprint.create') ||
+    this.hasProjectPermission('sprint.start') ||
+    this.hasProjectPermission('sprint.close')
+  );
+  readonly canAiBreakdown = computed(() =>
+    this.hasProjectPermission('issue.create') || this.hasProjectPermission('issue.update')
+  );
+  readonly canAiAssign = computed(() =>
+    this.hasProjectPermission('issue.assign') ||
+    this.hasProjectPermission('issue.update') ||
+    this.hasProjectPermission('issue.create') ||
+    this.hasProjectPermission('sprint.create') ||
+    this.hasProjectPermission('project.update')
+  );
+  readonly canUseAiAssistant = computed(() =>
+    this.hasProjectPermission('issue.create') ||
+    this.hasProjectPermission('issue.update') ||
+    this.hasProjectPermission('sprint.create') ||
+    this.hasProjectPermission('project.update')
+  );
 
   clearActiveProject(): void {
+    this.currentProjectPermissions.set(null);
     this.currentProject.set(this.emptyProject);
   }
 
@@ -469,13 +509,29 @@ export class ProjectManagementService {
   // Project Labels Signal
   readonly projectLabels = signal<ProjectLabel[]>([]);
 
-  // Active Project Statuses Signal (Default Scrum workflow)
+  // Active Project Statuses Signal (loaded & ordered dynamically from project workflow)
   readonly projectStatuses = signal<ProjectStatus[]>([
     { id: 'st-1', name: 'To Do', category: 'To Do', isInitial: true, orderIndex: 1 },
     { id: 'st-2', name: 'In Progress', category: 'In Progress', isInitial: false, orderIndex: 2 },
     { id: 'st-3', name: 'Code Review', category: 'In Progress', isInitial: false, orderIndex: 3 },
     { id: 'st-4', name: 'Done', category: 'Done', isInitial: false, orderIndex: 4 }
   ]);
+
+  /** Danh sách trạng thái của workflow đang áp dụng theo đúng thứ tự orderIndex */
+  readonly orderedStatuses = computed(() => this.sortStatuses(this.projectStatuses()));
+
+  private sortStatuses(statuses: ProjectStatus[] | null | undefined): ProjectStatus[] {
+    return [...(statuses ?? [])].sort((a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0));
+  }
+
+  /** Kiểm tra trạng thái đã hoàn thành theo metadata của workflow hiện tại */
+  isDoneStatusName(statusName?: string | null): boolean {
+    const normalized = (statusName || '').trim().toLowerCase();
+    if (!normalized) return false;
+    const matched = this.projectStatuses().find(s => s.name.trim().toLowerCase() === normalized);
+    if (matched) return !!matched.isDone || (matched.category || '').trim().toLowerCase() === 'done';
+    return normalized === 'done' || normalized === 'released' || normalized === 'closed' || normalized === 'completed' || normalized === 'hoàn thành';
+  }
 
   // Project Priorities Signal (load from DB templates)
   readonly projectPriorities = signal<ProjectPriority[]>([
@@ -536,7 +592,7 @@ export class ProjectManagementService {
       this.selectedProjectId = id;
       untracked(() => {
         if (typeof sessionStorage !== 'undefined' && id) sessionStorage.setItem('projectmgmt.selected-project', id);
-        this.customIssueTypes.set([]); this.workItems.set([]); this.sprints.set([]); this.epics.set([]); this.activeDrawerTask.set(null);
+        this.currentProjectPermissions.set(null); this.customIssueTypes.set([]); this.workItems.set([]); this.sprints.set([]); this.epics.set([]); this.activeDrawerTask.set(null);
         if (id) this.loadWorkspace(id);
       });
     });
@@ -587,7 +643,7 @@ export class ProjectManagementService {
     this.workspaceLoading.set(true);
     this.saveError.set(null);
     forkJoin({
-      data: this.http.get<{ workItems: WorkItem[]; sprints: Sprint[]; epics: EpicItem[]; statuses: ProjectStatus[] }>(`${this.baseUrl}/projects/${projectId}/workspace`),
+      data: this.http.get<{ workItems: WorkItem[]; sprints: Sprint[]; epics: EpicItem[]; statuses: ProjectStatus[]; myPermissions?: string[] }>(`${this.baseUrl}/projects/${projectId}/workspace`),
       types: this.getIssueTypes(projectId),
       members: this.rbac.getProjectMembers(projectId).pipe(catchError(() => of({ members: [] }))),
       priorities: this.getProjectPriorities(projectId).pipe(catchError(() => of([]))),
@@ -635,7 +691,10 @@ export class ProjectManagementService {
           this.workItems.set(normalizedItems);
           this.sprints.set(data.sprints);
           this.epics.set(data.epics);
-          this.projectStatuses.set(data.statuses);
+          this.projectStatuses.set(this.sortStatuses(data.statuses));
+          if (Array.isArray(data.myPermissions)) {
+            this.currentProjectPermissions.set(data.myPermissions);
+          }
           if (priorities && priorities.length > 0) {
             this.projectPriorities.set(priorities);
           }
@@ -713,7 +772,7 @@ export class ProjectManagementService {
 
   addEpic(name: string, color = 'indigo', description = ''): EpicItem {
     const item = this.addWorkItem({ title: name, issueType: 'Epic', description });
-    const epic: EpicItem = { id: item.id, key: item.issueKey, name, color, description, status: 'To Do' };
+    const epic: EpicItem = { id: item.id, key: item.issueKey, name, color, description, status: item.statusName };
     this.epics.update(items => [...items, epic]); return epic;
   }
   createSubTask(parentId: string, title: string): WorkItem {
@@ -777,6 +836,17 @@ export class ProjectManagementService {
   updateSprintInfo(id: string, name: string, startDate?: string, endDate?: string, goal?: string): void {
     this.patchSprint(id, { name, ...(startDate ? { startDate } : {}), ...(endDate ? { endDate } : {}), ...(goal !== undefined ? { goal } : {}) });
   }
+  deleteSprint(id: string): void {
+    const sprint = this.sprints().find(s => s.id === id);
+    if (!sprint) return;
+    this.sprints.update(items => items.filter(s => s.id !== id));
+    this.workItems.update(items => items.map(i =>
+      i.sprintId === id
+        ? { ...i, sprintId: undefined, sprintName: 'Backlog Pool', updatedAt: new Date().toISOString() }
+        : i
+    ));
+    this.enqueue(() => this.http.delete(`${this.baseUrl}/sprints/${id}`));
+  }
   moveSprintItemsToBacklog(id: string): void { this.workItems().filter(i => i.sprintId === id).forEach(i => this.updateWorkItemSprint(i.id, '', 'Backlog')); }
   getSprintMessages(sprintId: string): Observable<SprintMessage[]> {
     return this.http.get<SprintMessage[]>(`${environment.apiBaseUrl}/sprints/${sprintId}/messages`);
@@ -834,6 +904,18 @@ export class ProjectManagementService {
   deleteAttachment(id: string): Observable<void> { return this.http.delete<void>(`${this.baseUrl}/attachments/${id}`); }
   addCriterion(id: string, content: string): Observable<unknown> { return this.http.post(`${this.baseUrl}/issues/${id}/criteria`, { content }); }
   updateCriterion(id: string, content: string, isMet: boolean): Observable<unknown> { return this.http.put(`${this.baseUrl}/criteria/${id}`, { content, isMet }); }
+  deleteCriterion(id: string): Observable<void> { return this.http.delete<void>(`${this.baseUrl}/acceptance-criteria/${id}`); }
+  refreshWorkItem(id: string): Observable<WorkItem> {
+    return this.getIssue(id).pipe(
+      tap(updated => {
+        if (!updated) return;
+        this.workItems.update(items => items.map(i => String(i.id).toLowerCase() === String(updated.id).toLowerCase() ? updated : i));
+        if (this.activeDrawerTask() && String(this.activeDrawerTask()!.id).toLowerCase() === String(updated.id).toLowerCase()) {
+          this.activeDrawerTask.set(updated);
+        }
+      })
+    );
+  }
 
   // HTTP API Operations
   getOrganizations(): Observable<Organization[]> {
@@ -1185,7 +1267,7 @@ export class ProjectManagementService {
     }).pipe(
       tap(status => {
         if (this.currentProject().id === projectId) {
-          this.projectStatuses.update(statuses => [...statuses, status]);
+          this.projectStatuses.update(statuses => this.sortStatuses([...statuses, status]));
         }
       })
     );
@@ -1203,7 +1285,7 @@ export class ProjectManagementService {
     }).pipe(
       tap(updated => {
         if (this.currentProject().id === projectId) {
-          this.projectStatuses.update(statuses => statuses.map(s => s.id === id ? updated : s));
+          this.projectStatuses.update(statuses => this.sortStatuses(statuses.map(s => s.id === id ? updated : s)));
         }
       })
     );
@@ -1519,7 +1601,7 @@ export class ProjectManagementService {
           workflowTemplateId: templateId
         } : item));
 
-        this.projectStatuses.set(statuses);
+        this.projectStatuses.set(this.sortStatuses(statuses));
         this.loadWorkspace(projectId);
       })
     );

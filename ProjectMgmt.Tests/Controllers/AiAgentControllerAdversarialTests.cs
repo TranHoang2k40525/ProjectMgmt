@@ -78,6 +78,7 @@ public class AiAgentControllerAdversarialTests
     public sealed class FakePermissionEvaluator : IPermissionEvaluator
     {
         public bool AllowProjectRead { get; set; } = true;
+        public HashSet<string>? AllowedPermissions { get; set; }
 
         public Task<bool> HasPermissionAsync(
             Guid userId,
@@ -86,12 +87,16 @@ public class AiAgentControllerAdversarialTests
             Guid? scopeId,
             Guid? organizationId = null)
         {
+            if (AllowedPermissions != null)
+            {
+                return Task.FromResult(AllowedPermissions.Contains(permissionCode));
+            }
             return Task.FromResult(AllowProjectRead);
         }
 
         public Task<bool> IsProjectMemberAsync(Guid userId, Guid projectId)
         {
-            return Task.FromResult(AllowProjectRead);
+            return Task.FromResult(AllowedPermissions != null ? AllowedPermissions.Count > 0 : AllowProjectRead);
         }
     }
 
@@ -111,7 +116,8 @@ public class AiAgentControllerAdversarialTests
             Func<string, Task> onThoughtDelta,
             Func<AiSprintProposalDto, Task> onProposalReady,
             string? model = null,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            AiSprintProposalDto? existingProposal = null)
         {
             if (ShouldThrow)
             {
@@ -897,6 +903,209 @@ public class AiAgentControllerAdversarialTests
             Assert.NotNull(staged);
             Assert.Equal(sid, staged.SessionId);
         }
+    }
+
+    #endregion
+
+    #region 7. Messenger-Style Reverse Pagination & Tail Slicing
+
+    [Fact]
+    public async Task GetStagedProposal_WithTailLimit_ReturnsLatestSliceWithoutMutatingStagedSession()
+    {
+        var (controller, db, _, currentUser, staging, _, _, _) = CreateTestHarness();
+        var project = await SeedProjectAsync(db);
+        const string sessionId = "messenger_tail_session";
+
+        var turns = Enumerable.Range(0, 10).Select(i => new AiConversationTurnDto
+        {
+            Id = $"turn-{i}",
+            Role = i % 2 == 0 ? "user" : "assistant",
+            Content = $"Nội dung tin nhắn thứ {i}"
+        }).ToList();
+
+        var proposal = new AiSprintProposalDto
+        {
+            SessionId = sessionId,
+            OrganizationId = project.OrgId,
+            ProjectId = project.Id,
+            UserId = currentUser.UserId,
+            SprintGoal = "Kiểm thử phân trang đuôi hội thoại",
+            ConversationHistory = turns
+        };
+        await staging.SaveProposalAsync(sessionId, proposal, TimeSpan.FromHours(2));
+
+        var tailActionResult = await controller.GetStagedProposal(sessionId, tailLimit: 4);
+        var tailOk = Assert.IsType<OkObjectResult>(tailActionResult);
+        var tailDto = Assert.IsType<AiSprintProposalDto>(tailOk.Value);
+
+        Assert.Equal(10, tailDto.TotalConversationTurns);
+        Assert.True(tailDto.HasOlderMessages);
+        Assert.Equal(6, tailDto.OldestLoadedTurnIndex);
+        Assert.Equal(4, tailDto.ConversationHistory.Count);
+        Assert.Equal(["turn-6", "turn-7", "turn-8", "turn-9"], tailDto.ConversationHistory.Select(t => t.Id).ToArray());
+
+        // Đảm bảo dữ liệu cache gốc không bị cắt xén sau khi trả về tail slice
+        var fullActionResult = await controller.GetStagedProposal(sessionId);
+        var fullOk = Assert.IsType<OkObjectResult>(fullActionResult);
+        var fullDto = Assert.IsType<AiSprintProposalDto>(fullOk.Value);
+        Assert.Equal(10, fullDto.ConversationHistory.Count);
+        Assert.False(fullDto.HasOlderMessages);
+    }
+
+    [Fact]
+    public async Task GetSessionMessages_ReversePaginationCursors_ReturnsExactChunksAndBlocksCrossScope()
+    {
+        var (controller, db, _, currentUser, staging, _, _, _) = CreateTestHarness();
+        var ownerId = currentUser.UserId!.Value;
+        var project = await SeedProjectAsync(db);
+        const string sessionId = "messenger_cursor_session";
+
+        var turns = Enumerable.Range(0, 10).Select(i => new AiConversationTurnDto
+        {
+            Id = $"turn-{i}",
+            Role = i % 2 == 0 ? "user" : "assistant",
+            Content = $"Tin nhắn lịch sử {i}"
+        }).ToList();
+
+        await staging.SaveProposalAsync(sessionId, new AiSprintProposalDto
+        {
+            SessionId = sessionId,
+            OrganizationId = project.OrgId,
+            ProjectId = project.Id,
+            UserId = ownerId,
+            SprintGoal = "Kiểm thử cursor phân trang",
+            ConversationHistory = turns
+        }, TimeSpan.FromHours(2));
+
+        // Trang 1: trước index 6, lấy 4 tin -> index 2..5
+        var page1Result = await controller.GetSessionMessages(sessionId, project.Id, beforeIndex: 6, limit: 4);
+        var page1Ok = Assert.IsType<OkObjectResult>(page1Result);
+        var page1 = Assert.IsType<AiConversationMessagesPageDto>(page1Ok.Value);
+        Assert.Equal(10, page1.TotalCount);
+        Assert.Equal(2, page1.OldestLoadedIndex);
+        Assert.True(page1.HasOlderMessages);
+        Assert.Equal(["turn-2", "turn-3", "turn-4", "turn-5"], page1.Messages.Select(m => m.Id).ToArray());
+
+        // Trang 2: trước index 2, lấy 4 tin -> còn lại index 0..1 và hết lịch sử cũ
+        var page2Result = await controller.GetSessionMessages(sessionId, project.Id, beforeIndex: 2, limit: 4);
+        var page2Ok = Assert.IsType<OkObjectResult>(page2Result);
+        var page2 = Assert.IsType<AiConversationMessagesPageDto>(page2Ok.Value);
+        Assert.Equal(10, page2.TotalCount);
+        Assert.Equal(0, page2.OldestLoadedIndex);
+        Assert.False(page2.HasOlderMessages);
+        Assert.Equal(["turn-0", "turn-1"], page2.Messages.Select(m => m.Id).ToArray());
+
+        // Kiểm tra khóa phạm vi: sai ProjectId -> 403
+        var wrongProjectResult = await controller.GetSessionMessages(sessionId, Guid.NewGuid(), beforeIndex: 6, limit: 4);
+        var wrongProjectObj = Assert.IsType<ObjectResult>(wrongProjectResult);
+        Assert.Equal(StatusCodes.Status403Forbidden, wrongProjectObj.StatusCode);
+
+        // Kiểm tra khóa phạm vi: người dùng khác -> 403
+        currentUser.UserId = Guid.NewGuid();
+        var foreignUserResult = await controller.GetSessionMessages(sessionId, project.Id, beforeIndex: 6, limit: 4);
+        var foreignUserObj = Assert.IsType<ObjectResult>(foreignUserResult);
+        Assert.Equal(StatusCodes.Status403Forbidden, foreignUserObj.StatusCode);
+    }
+
+    [Fact]
+    public async Task RoleBasedAiAccess_ViewerIsBlockedFromWriteEndpoints_AndDeveloperCannotCommitToSprint()
+    {
+        var (controller, db, permissions, currentUser, staging, _, responseStreamOwner, responseBody) = CreateTestHarness();
+        _ = responseStreamOwner;
+        var project = await SeedProjectAsync(db);
+
+        // 1. Viewer chỉ có project.read (không có issue.create, sprint.create, project.update)
+        permissions.AllowedPermissions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "project.read",
+            "member.read",
+            "report.view"
+        };
+
+        // Viewer -> DecomposeStream phải trả sự kiện FORBIDDEN
+        await controller.DecomposeStream(new AiDecomposeStreamRequest
+        {
+            ProjectId = project.Id,
+            Prompt = "Tạo nhiệm vụ kiểm thử phân quyền"
+        });
+        responseBody.Seek(0, SeekOrigin.Begin);
+        var sseText = new StreamReader(responseBody, Encoding.UTF8).ReadToEnd();
+        Assert.Contains("FORBIDDEN", sseText, StringComparison.OrdinalIgnoreCase);
+
+        // Viewer -> ApplyProposal (cả Sprint lẫn Backlog) đều 403
+        var viewerSprintApply = await controller.ApplyProposal(new AiApplySprintProposalRequest
+        {
+            ProjectId = project.Id,
+            PushToBacklog = false,
+            TargetSprintId = Guid.NewGuid(),
+            SprintGoal = "Không hợp lệ"
+        });
+        Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsType<ObjectResult>(viewerSprintApply).StatusCode);
+
+        var viewerBacklogApply = await controller.ApplyProposal(new AiApplySprintProposalRequest
+        {
+            ProjectId = project.Id,
+            PushToBacklog = true,
+            SprintGoal = "Không hợp lệ"
+        });
+        Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsType<ObjectResult>(viewerBacklogApply).StatusCode);
+
+        // Viewer -> DeleteSession phải 403
+        var viewerDelete = await controller.DeleteSession("viewer_blocked_session", project.Id);
+        Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsType<ObjectResult>(viewerDelete).StatusCode);
+
+        // 2. Developer có issue.create nhưng KHÔNG có sprint.create / project.update
+        permissions.AllowedPermissions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "project.read",
+            "issue.create",
+            "issue.update",
+            "issue.transition",
+            "backlog.rank"
+        };
+
+        var devSprintApply = await controller.ApplyProposal(new AiApplySprintProposalRequest
+        {
+            ProjectId = project.Id,
+            PushToBacklog = false,
+            TargetSprintId = Guid.NewGuid(),
+            SprintGoal = "Dev cố áp dụng vào Sprint"
+        });
+        var devObj = Assert.IsType<ObjectResult>(devSprintApply);
+        Assert.Equal(StatusCodes.Status403Forbidden, devObj.StatusCode);
+
+        // Developer được phép đưa vào Backlog (vượt qua bước phân quyền trước khi kiểm tra service/proposal)
+        const string devSessionId = "dev_backlog_allowed_session";
+        await staging.SaveProposalAsync(devSessionId, new AiSprintProposalDto
+        {
+            SessionId = devSessionId,
+            OrganizationId = project.OrgId,
+            ProjectId = project.Id,
+            UserId = currentUser.UserId,
+            SprintGoal = "Đề xuất Dev đưa Backlog",
+            Tasks =
+            [
+                new ProposedTaskDto
+                {
+                    Id = "t1",
+                    Title = "Dev Task",
+                    Description = "Chi tiết hợp lệ",
+                    StoryPoints = 3,
+                    EstimatedHours = 8
+                }
+            ]
+        }, TimeSpan.FromHours(1));
+
+        var devBacklogApply = await controller.ApplyProposal(new AiApplySprintProposalRequest
+        {
+            ProjectId = project.Id,
+            SessionId = devSessionId,
+            PushToBacklog = true,
+            SprintGoal = "Đề xuất Dev đưa Backlog"
+        });
+        // Test harness không gắn commitCoordinator nên qua được lớp 403 RBAC sẽ vào nhánh SERVICE_UNAVAILABLE (500) chứ không 403
+        var devBacklogObj = Assert.IsType<ObjectResult>(devBacklogApply);
+        Assert.Equal(StatusCodes.Status500InternalServerError, devBacklogObj.StatusCode);
     }
 
     #endregion

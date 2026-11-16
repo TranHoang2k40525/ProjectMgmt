@@ -1,32 +1,5 @@
 # CHUYÊN ĐỀ 5: KIẾN TRÚC MCP SERVER & HỆ THỐNG MCP TOOLS (MODEL CONTEXT PROTOCOL)
 
-### 3.3. Tool: `sprint_get_history_and_velocity`
-- **Mục đích**: Cung cấp vận tốc lịch sử (Velocity), danh sách User Story & Bug dở dang kèm khuyến nghị phân loại hành động kế thừa (Sprint Rollover).
-- **Lược đồ dữ liệu trả về**:
-  - `AverageVelocity`: Vận tốc trung bình qua các Sprint đã hoàn thành.
-  - `CompletedSprintsCount`: Số lượng Sprint đã đóng.
-  - `UnfinishedItemsFromSprint`: Danh sách các công việc chưa hoàn thành từ Sprint liền kề:
-    - `Key`, `Title`, `Type` (Bug, Story, Task), `Priority`, `Status`, `DueDate`, `IsOverdue`, `TimeSpentHours`.
-    - `RecommendedAction`:
-      - `Rollover_Hotfix_Highest`: Bug quá hạn hoặc dở dang, bắt buộc kế thừa vào Sprint mới với mức ưu tiên cao nhất (`Highest`).
-      - `Rollover_Continue_WIP`: Task dở dang (`In Progress`) có công sức đã bỏ ra (`TimeSpent > 0`), kế thừa vào Sprint mới để bảo vệ tiến độ.
-      - `Backlog_Reevaluate`: Task chưa làm (`To Do`) nhưng đã quá hạn, tự động chuyển về Product Backlog (`SprintId = null`) để PO đánh giá lại.
-      - `Candidate_Rollover`: Các hạng mục khác để AI và PO xem xét.
-- **Request JSON-RPC mẫu**:
-```json
-{
-  "jsonrpc": "2.0",
-  "id": 3,
-  "method": "tools/call",
-  "params": {
-    "name": "sprint_get_history_and_velocity",
-    "arguments": {
-      "projectId": "12"
-    }
-  }
-}
-```
-
 ---
 
 ## 1. Bản chất Chuẩn Model Context Protocol (MCP)
@@ -34,11 +7,18 @@
 ### 1.1. Model Context Protocol (MCP) là gì?
 **Model Context Protocol (MCP)** là chuẩn giao thức công nghiệp mở (Open Protocol) sử dụng cơ chế truyền tin **JSON-RPC 2.0**. Giao thức này đóng vai trò như một "cổng cắm USB-C" phổ quát, cho phép các mô hình trí tuệ nhân tạo (LLM / AI Agents) kết nối an toàn và truy xuất dữ liệu từ các hệ thống phần mềm nghiệp vụ (Database, File System, Git, API) mà không cần viết mã kết nối riêng cho từng mô hình.
 
-### 1.2. Tại sao Dự án áp dụng Chuẩn MCP?
-1. **Chuẩn hóa công cụ (Tool Standardisation)**: Mọi công cụ AI trong dự án đều có lược đồ tham số (`inputSchema`) định dạng JSON Schema rõ ràng, giúp AI tự hiểu cách gọi hàm với xác suất chính xác 100%.
+### 1.2. Tại sao Dự án áp dụng Chuẩn MCP & Cơ chế Gọi MCP Có Chọn Lọc (Selective Invocation)?
+1. **Chuẩn hóa công cụ (Tool Standardisation)**: Mọi công cụ AI trong dự án đều có lược đồ tham số (`inputSchema`) định dạng JSON Schema rõ ràng, giúp AI tự hiểu cách gọi hàm với xác suất chính xác cao.
 2. **Kiến trúc Lưỡng hình (Dual-Form Deployment)**:
    - **Hình thái In-Process**: Chạy trực tiếp trong tiến trình ASP.NET Core để phục vụ người dùng trên Web với độ trễ cực thấp (mili-giây).
    - **Hình thái Standalone Stdio**: Chạy dưới dạng tiến trình Console độc lập, cho phép các Agent bên ngoài (Claude Desktop, Cursor IDE, Roo Code, Gemini CLI) kết nối và thao tác với dự án qua luồng Stdio.
+3. **Gọi MCP Có Chọn Lọc Theo Ý Định & Ngữ Cảnh (Selective MCP Invocation)**:
+   - Trợ Lý AI **không gọi đồng loạt toàn bộ MCP Tools ở mọi tin nhắn** nhằm tránh độ trễ thừa, tránh tốn token và giữ câu trả lời tập trung đúng vào câu hỏi của người dùng.
+   - Cơ chế lập kế hoạch ngữ cảnh phân tách thành 4 chế độ rõ ràng:
+     - **Chào hỏi / Hỏi khả năng trợ lý**: `0` lời gọi MCP bên ngoài — trả lời trực tiếp tức thì.
+     - **Câu hỏi nối tiếp / Nhắc lại `#mem-X`**: Chỉ thực thi thao tác nội bộ **`memory_recall`** để đọc đúng các mảnh trí nhớ đánh chỉ mục liên quan (`0` lời gọi MCP dữ liệu dự án).
+     - **Hỏi đáp dự án phạm vi hẹp** (ví dụ: *"Workflow hiện tại có trạng thái nào?"* hay *"Còn việc gì trong Backlog?"*): Chỉ gọi đúng 1–2 MCP Tool mục tiêu (`project_get_active_config`, `backlog_get_stories`, v.v.).
+     - **Lập kế hoạch / Tinh chỉnh Sprint hoặc Backlog**: Gọi đầy đủ chuỗi MCP cần thiết để đảm bảo kiểm chứng toàn diện quy chuẩn và năng lực.
 
 ```mermaid
 flowchart TD
@@ -75,185 +55,24 @@ flowchart TD
     InProcessTools --> SpecFolder
 ```
 
-### 3.3. Tool: `sprint_get_history_and_velocity`
-- **Mục đích**: Cung cấp vận tốc lịch sử (Velocity), danh sách User Story & Bug dở dang kèm khuyến nghị phân loại hành động kế thừa (Sprint Rollover).
-- **Lược đồ dữ liệu trả về**:
-  - `AverageVelocity`: Vận tốc trung bình qua các Sprint đã hoàn thành.
-  - `CompletedSprintsCount`: Số lượng Sprint đã đóng.
-  - `UnfinishedItemsFromSprint`: Danh sách các công việc chưa hoàn thành từ Sprint liền kề:
-    - `Key`, `Title`, `Type` (Bug, Story, Task), `Priority`, `Status`, `DueDate`, `IsOverdue`, `TimeSpentHours`.
-    - `RecommendedAction`:
-      - `Rollover_Hotfix_Highest`: Bug quá hạn hoặc dở dang, bắt buộc kế thừa vào Sprint mới với mức ưu tiên cao nhất (`Highest`).
-      - `Rollover_Continue_WIP`: Task dở dang (`In Progress`) có công sức đã bỏ ra (`TimeSpent > 0`), kế thừa vào Sprint mới để bảo vệ tiến độ.
-      - `Backlog_Reevaluate`: Task chưa làm (`To Do`) nhưng đã quá hạn, tự động chuyển về Product Backlog (`SprintId = null`) để PO đánh giá lại.
-      - `Candidate_Rollover`: Các hạng mục khác để AI và PO xem xét.
-- **Request JSON-RPC mẫu**:
-```json
-{
-  "jsonrpc": "2.0",
-  "id": 3,
-  "method": "tools/call",
-  "params": {
-    "name": "sprint_get_history_and_velocity",
-    "arguments": {
-      "projectId": "12"
-    }
-  }
-}
-```
-
 ---
 
 ## 2. Danh mục Chi tiết Toàn bộ Hệ thống MCP Tools
 
-Hệ thống cung cấp 7 công cụ cốt lõi phục vụ lập kế hoạch và phân rã Sprint:
+Hệ thống cung cấp **8 công cụ cốt lõi** phục vụ lập kế hoạch, truy xuất cấu hình thực tế của dự án và phân rã Sprint:
 
 ### 2.1. Bảng Tổng Hợp Thông Số & Chức Năng
 
 | Tên Công Cụ (Tool Name) | Tham Số Đầu Vào (Input Schema) | Dữ Liệu Trả Về (Return Model) | Tệp Mã Nguồn Triển Khai |
-| :### 3.3. Tool: `sprint_get_history_and_velocity`
-- **Mục đích**: Cung cấp vận tốc lịch sử (Velocity), danh sách User Story & Bug dở dang kèm khuyến nghị phân loại hành động kế thừa (Sprint Rollover).
-- **Lược đồ dữ liệu trả về**:
-  - `AverageVelocity`: Vận tốc trung bình qua các Sprint đã hoàn thành.
-  - `CompletedSprintsCount`: Số lượng Sprint đã đóng.
-  - `UnfinishedItemsFromSprint`: Danh sách các công việc chưa hoàn thành từ Sprint liền kề:
-    - `Key`, `Title`, `Type` (Bug, Story, Task), `Priority`, `Status`, `DueDate`, `IsOverdue`, `TimeSpentHours`.
-    - `RecommendedAction`:
-      - `Rollover_Hotfix_Highest`: Bug quá hạn hoặc dở dang, bắt buộc kế thừa vào Sprint mới với mức ưu tiên cao nhất (`Highest`).
-      - `Rollover_Continue_WIP`: Task dở dang (`In Progress`) có công sức đã bỏ ra (`TimeSpent > 0`), kế thừa vào Sprint mới để bảo vệ tiến độ.
-      - `Backlog_Reevaluate`: Task chưa làm (`To Do`) nhưng đã quá hạn, tự động chuyển về Product Backlog (`SprintId = null`) để PO đánh giá lại.
-      - `Candidate_Rollover`: Các hạng mục khác để AI và PO xem xét.
-- **Request JSON-RPC mẫu**:
-```json
-{
-  "jsonrpc": "2.0",
-  "id": 3,
-  "method": "tools/call",
-  "params": {
-    "name": "sprint_get_history_and_velocity",
-    "arguments": {
-      "projectId": "12"
-    }
-  }
-}
-```
-
---- | :### 3.3. Tool: `sprint_get_history_and_velocity`
-- **Mục đích**: Cung cấp vận tốc lịch sử (Velocity), danh sách User Story & Bug dở dang kèm khuyến nghị phân loại hành động kế thừa (Sprint Rollover).
-- **Lược đồ dữ liệu trả về**:
-  - `AverageVelocity`: Vận tốc trung bình qua các Sprint đã hoàn thành.
-  - `CompletedSprintsCount`: Số lượng Sprint đã đóng.
-  - `UnfinishedItemsFromSprint`: Danh sách các công việc chưa hoàn thành từ Sprint liền kề:
-    - `Key`, `Title`, `Type` (Bug, Story, Task), `Priority`, `Status`, `DueDate`, `IsOverdue`, `TimeSpentHours`.
-    - `RecommendedAction`:
-      - `Rollover_Hotfix_Highest`: Bug quá hạn hoặc dở dang, bắt buộc kế thừa vào Sprint mới với mức ưu tiên cao nhất (`Highest`).
-      - `Rollover_Continue_WIP`: Task dở dang (`In Progress`) có công sức đã bỏ ra (`TimeSpent > 0`), kế thừa vào Sprint mới để bảo vệ tiến độ.
-      - `Backlog_Reevaluate`: Task chưa làm (`To Do`) nhưng đã quá hạn, tự động chuyển về Product Backlog (`SprintId = null`) để PO đánh giá lại.
-      - `Candidate_Rollover`: Các hạng mục khác để AI và PO xem xét.
-- **Request JSON-RPC mẫu**:
-```json
-{
-  "jsonrpc": "2.0",
-  "id": 3,
-  "method": "tools/call",
-  "params": {
-    "name": "sprint_get_history_and_velocity",
-    "arguments": {
-      "projectId": "12"
-    }
-  }
-}
-```
-
---- | :### 3.3. Tool: `sprint_get_history_and_velocity`
-- **Mục đích**: Cung cấp vận tốc lịch sử (Velocity), danh sách User Story & Bug dở dang kèm khuyến nghị phân loại hành động kế thừa (Sprint Rollover).
-- **Lược đồ dữ liệu trả về**:
-  - `AverageVelocity`: Vận tốc trung bình qua các Sprint đã hoàn thành.
-  - `CompletedSprintsCount`: Số lượng Sprint đã đóng.
-  - `UnfinishedItemsFromSprint`: Danh sách các công việc chưa hoàn thành từ Sprint liền kề:
-    - `Key`, `Title`, `Type` (Bug, Story, Task), `Priority`, `Status`, `DueDate`, `IsOverdue`, `TimeSpentHours`.
-    - `RecommendedAction`:
-      - `Rollover_Hotfix_Highest`: Bug quá hạn hoặc dở dang, bắt buộc kế thừa vào Sprint mới với mức ưu tiên cao nhất (`Highest`).
-      - `Rollover_Continue_WIP`: Task dở dang (`In Progress`) có công sức đã bỏ ra (`TimeSpent > 0`), kế thừa vào Sprint mới để bảo vệ tiến độ.
-      - `Backlog_Reevaluate`: Task chưa làm (`To Do`) nhưng đã quá hạn, tự động chuyển về Product Backlog (`SprintId = null`) để PO đánh giá lại.
-      - `Candidate_Rollover`: Các hạng mục khác để AI và PO xem xét.
-- **Request JSON-RPC mẫu**:
-```json
-{
-  "jsonrpc": "2.0",
-  "id": 3,
-  "method": "tools/call",
-  "params": {
-    "name": "sprint_get_history_and_velocity",
-    "arguments": {
-      "projectId": "12"
-    }
-  }
-}
-```
-
---- | :### 3.3. Tool: `sprint_get_history_and_velocity`
-- **Mục đích**: Cung cấp vận tốc lịch sử (Velocity), danh sách User Story & Bug dở dang kèm khuyến nghị phân loại hành động kế thừa (Sprint Rollover).
-- **Lược đồ dữ liệu trả về**:
-  - `AverageVelocity`: Vận tốc trung bình qua các Sprint đã hoàn thành.
-  - `CompletedSprintsCount`: Số lượng Sprint đã đóng.
-  - `UnfinishedItemsFromSprint`: Danh sách các công việc chưa hoàn thành từ Sprint liền kề:
-    - `Key`, `Title`, `Type` (Bug, Story, Task), `Priority`, `Status`, `DueDate`, `IsOverdue`, `TimeSpentHours`.
-    - `RecommendedAction`:
-      - `Rollover_Hotfix_Highest`: Bug quá hạn hoặc dở dang, bắt buộc kế thừa vào Sprint mới với mức ưu tiên cao nhất (`Highest`).
-      - `Rollover_Continue_WIP`: Task dở dang (`In Progress`) có công sức đã bỏ ra (`TimeSpent > 0`), kế thừa vào Sprint mới để bảo vệ tiến độ.
-      - `Backlog_Reevaluate`: Task chưa làm (`To Do`) nhưng đã quá hạn, tự động chuyển về Product Backlog (`SprintId = null`) để PO đánh giá lại.
-      - `Candidate_Rollover`: Các hạng mục khác để AI và PO xem xét.
-- **Request JSON-RPC mẫu**:
-```json
-{
-  "jsonrpc": "2.0",
-  "id": 3,
-  "method": "tools/call",
-  "params": {
-    "name": "sprint_get_history_and_velocity",
-    "arguments": {
-      "projectId": "12"
-    }
-  }
-}
-```
-
---- |
-| **spec_hub_list_documents** | `projectId` (string, required) | Danh sách cây thư mục, tên file, định dạng (.docx, .pdf, .xlsx, .md) và kích thước tệp | [`SpecHubTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/SpecHubTools.cs#L45-L66) |
-| **spec_hub_read_document** | `documentId` (string, required) | Toàn văn nội dung tài liệu đã bóc tách, tiêu chí nghiệm thu (AC) và bảng biểu | [`SpecHubTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/SpecHubTools.cs#L67-L83) |
-| **spec_hub_search** | `projectId` (string), `keyword` (string) | Các phân đoạn văn bản khớp từ khóa, tên file gốc và chỉ số tương đồng | [`SpecHubTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/SpecHubTools.cs#L84-L98) |
-| **backlog_get_stories** | `projectId` (string, required) | Danh sách User Stories Backlog: ID, Tiêu đề, Mô tả, Story Points, Độ ưu tiên | [`BacklogTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/BacklogTools.cs#L40-L75) |
-| **sprint_get_history_and_velocity** | `projectId` (string, required) | Vận tốc trung bình (Velocity), các User Story dở dang bị rollover, danh sách bug tồn đọng | [`SprintTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/SprintTools.cs#L35-L70) |
-| **team_get_dev_capacities** | `projectId` (string, required) | Danh sách kỹ sư (Developers, QA), chuyên môn (Frontend, Backend, Tester), số giờ khả dụng | [`TeamTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/TeamTools.cs#L35-L70) |
-| **ai_sprint_plan_propose** | `projectId` (string), `meetingNotes` (string), `targetStoryIds` (array) | Đề xuất Sprint Goal, Epics, Tasks độc lập (1-3 SP) hoặc kèm Subtasks ($\ge 5$ SP), trích dẫn tài liệu | [`Program.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.McpServer/Program.cs#L265-L287) |
-
-### 3.3. Tool: `sprint_get_history_and_velocity`
-- **Mục đích**: Cung cấp vận tốc lịch sử (Velocity), danh sách User Story & Bug dở dang kèm khuyến nghị phân loại hành động kế thừa (Sprint Rollover).
-- **Lược đồ dữ liệu trả về**:
-  - `AverageVelocity`: Vận tốc trung bình qua các Sprint đã hoàn thành.
-  - `CompletedSprintsCount`: Số lượng Sprint đã đóng.
-  - `UnfinishedItemsFromSprint`: Danh sách các công việc chưa hoàn thành từ Sprint liền kề:
-    - `Key`, `Title`, `Type` (Bug, Story, Task), `Priority`, `Status`, `DueDate`, `IsOverdue`, `TimeSpentHours`.
-    - `RecommendedAction`:
-      - `Rollover_Hotfix_Highest`: Bug quá hạn hoặc dở dang, bắt buộc kế thừa vào Sprint mới với mức ưu tiên cao nhất (`Highest`).
-      - `Rollover_Continue_WIP`: Task dở dang (`In Progress`) có công sức đã bỏ ra (`TimeSpent > 0`), kế thừa vào Sprint mới để bảo vệ tiến độ.
-      - `Backlog_Reevaluate`: Task chưa làm (`To Do`) nhưng đã quá hạn, tự động chuyển về Product Backlog (`SprintId = null`) để PO đánh giá lại.
-      - `Candidate_Rollover`: Các hạng mục khác để AI và PO xem xét.
-- **Request JSON-RPC mẫu**:
-```json
-{
-  "jsonrpc": "2.0",
-  "id": 3,
-  "method": "tools/call",
-  "params": {
-    "name": "sprint_get_history_and_velocity",
-    "arguments": {
-      "projectId": "12"
-    }
-  }
-}
-```
+| :--- | :--- | :--- | :--- |
+| **spec_hub_list_documents** | `projectId` (string, required) | Danh sách cây thư mục, tên file, định dạng (.docx, .pdf, .xlsx, .md) và kích thước tệp | [`SpecHubTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/SpecHubTools.cs) |
+| **spec_hub_read_document** | `documentId` (string, required) | Toàn văn nội dung tài liệu đã bóc tách, tiêu chí nghiệm thu (AC) và bảng biểu | [`SpecHubTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/SpecHubTools.cs) |
+| **spec_hub_search** | `projectId` (string), `keyword` (string) | Các phân đoạn văn bản khớp từ khóa, tên file gốc và chỉ số tương đồng | [`SpecHubTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/SpecHubTools.cs) |
+| **project_get_active_config** | `projectId` (string, required) | Cấu hình thực tế đang áp dụng của dự án: Quy trình `Workflow` (Board, cột `Statuses`, cờ `IsInitial`/`IsDone`, luồng chuyển tiếp `Transitions`), bộ `Priorities` đang dùng (riêng dự án hoặc mặc định), `IssueTypes` và `Labels` | [`BacklogTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/BacklogTools.cs) |
+| **backlog_get_stories** | `projectId` (string, required) | Toàn bộ hạng mục trong Product Backlog (`SprintId = null`): `Id`, `IssueKey`, `Title`, `IssueType`, `IsUserStory`, `Priority`, `StatusName`, `Labels`, `EpicTitle`, `StoryPoints`, `EstimatedHours`, `ExistingSubtasks` và `AcceptanceCriteria` | [`BacklogTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/BacklogTools.cs) |
+| **sprint_get_history_and_velocity** | `projectId` (string, required) | Vận tốc trung bình (Velocity), danh sách **toàn bộ Sprint theo mọi trạng thái (`Completed`, `Active`, `Future`)** trong `AllSprints` kèm đầy đủ danh sách công việc (`IssueKey`, `Title`, `Type`, `Status`, `Priority`, `StoryPoints`, `EstimatedHours`, `AssigneeId`, `AssigneeName`), các hạng mục dở dang từ Sprint trước và khuyến nghị Rollover | [`SprintTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/SprintTools.cs) |
+| **team_get_dev_capacities** | `projectId` (string, required) | Danh sách kỹ sư (Developers, QA), chuyên môn (Frontend, Backend, Tester), số giờ khả dụng | [`TeamTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/TeamTools.cs) |
+| **ai_sprint_plan_propose** | `projectId` (string), `meetingNotes` (string), `targetStoryIds` (array) | Đề xuất Sprint Goal, Epics, Tasks độc lập hoặc kèm Subtasks, liên kết hạng mục Backlog (`sourceBacklogIssueId`) và trích dẫn tài liệu | [`Program.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.McpServer/Program.cs) |
 
 ---
 
@@ -317,7 +136,7 @@ Hệ thống cung cấp 7 công cụ cốt lõi phục vụ lập kế hoạch v
     "content": [
       {
         "type": "text",
-        "text": "Danh sách nhân sự dự án (Tổng khả dụng: 120 giờ):\n1. Hoàng Văn A - Backend Lead (C#, .NET 8, MySQL) - Khả dụng: 40 giờ\n2. Trần Thị B - Frontend Dev (Angular, TypeScript, SCSS) - Khả dụng: 40 giờ\n3. Lê Văn C - QA / Tester (Playwright, Postman, Automation) - Khả dụng: 40 giờ"
+        "text": "Danh sách nhân sự dự án (Tổng khả dụng: 120 giờ):\n1. Hoàng Văn A - Backend Lead (C#, .NET, MySQL) - Khả dụng: 40 giờ\n2. Trần Thị B - Frontend Dev (Angular, TypeScript, SCSS) - Khả dụng: 40 giờ\n3. Lê Văn C - QA / Tester (Playwright, Postman, Automation) - Khả dụng: 40 giờ"
       }
     ]
   }
@@ -325,17 +144,12 @@ Hệ thống cung cấp 7 công cụ cốt lõi phục vụ lập kế hoạch v
 ```
 
 ### 3.3. Tool: `sprint_get_history_and_velocity`
-- **Mục đích**: Cung cấp vận tốc lịch sử (Velocity), danh sách User Story & Bug dở dang kèm khuyến nghị phân loại hành động kế thừa (Sprint Rollover).
+- **Mục đích**: Cung cấp vận tốc lịch sử (Velocity), **danh sách đầy đủ tất cả các Sprint ở mọi trạng thái (`Completed`, `Active`, `Future`) kèm từng công việc và tên người phụ trách (`AssigneeName`)**, cùng danh sách User Story & Bug dở dang với khuyến nghị phân loại hành động kế thừa (Sprint Rollover) dựa trên cấu hình trạng thái hoàn tất (`IsDone`) và mức ưu tiên cao nhất (`Level = 1`) đang áp dụng của dự án. Đồng thời `BacklogTools.GetProjectWorkItemsDigestAsync` cung cấp danh mục hợp nhất toàn bộ công việc xuyên suốt mọi Sprint và Product Backlog để phục vụ tra cứu chính xác tên việc/người làm trong luồng `project_qa`.
 - **Lược đồ dữ liệu trả về**:
   - `AverageVelocity`: Vận tốc trung bình qua các Sprint đã hoàn thành.
   - `CompletedSprintsCount`: Số lượng Sprint đã đóng.
-  - `UnfinishedItemsFromSprint`: Danh sách các công việc chưa hoàn thành từ Sprint liền kề:
-    - `Key`, `Title`, `Type` (Bug, Story, Task), `Priority`, `Status`, `DueDate`, `IsOverdue`, `TimeSpentHours`.
-    - `RecommendedAction`:
-      - `Rollover_Hotfix_Highest`: Bug quá hạn hoặc dở dang, bắt buộc kế thừa vào Sprint mới với mức ưu tiên cao nhất (`Highest`).
-      - `Rollover_Continue_WIP`: Task dở dang (`In Progress`) có công sức đã bỏ ra (`TimeSpent > 0`), kế thừa vào Sprint mới để bảo vệ tiến độ.
-      - `Backlog_Reevaluate`: Task chưa làm (`To Do`) nhưng đã quá hạn, tự động chuyển về Product Backlog (`SprintId = null`) để PO đánh giá lại.
-      - `Candidate_Rollover`: Các hạng mục khác để AI và PO xem xét.
+  - `AllSprints`: Mảng đầy đủ các Sprint (bao gồm cả Sprint tương lai `Future`, Sprint đang chạy `Active` và các Sprint đã đóng `Completed`) kèm danh sách `Tasks` (`IssueKey`, `Title`, `Type`, `Status`, `Priority`, `StoryPoints`, `EstimatedHours`, `AssigneeId`, `AssigneeName`).
+  - `UnfinishedItemsFromSprint`: Danh sách các công việc chưa hoàn thành từ Sprint liền kề (`Key`, `Title`, `Type`, `Priority`, `Status`, `DueDate`, `IsOverdue`, `TimeSpentHours`, `AssigneeName`, `RecommendedAction`).
 - **Request JSON-RPC mẫu**:
 ```json
 {
@@ -350,6 +164,30 @@ Hệ thống cung cấp 7 công cụ cốt lõi phục vụ lập kế hoạch v
   }
 }
 ```
+
+### 3.4. Tool: `project_get_active_config`
+- **Mục đích**: Đọc chính xác cấu hình quản trị đang được **áp dụng thực tế** của dự án, bao gồm:
+  - `Workflow`: Tên bảng (`Name`), loại quy trình (`Type`), trạng thái khởi tạo (`InitialStatus`), danh sách `Statuses` theo đúng thứ tự cột `BoardColumns` (kèm `IsInitial`, `IsActiveWork`, `IsDone`, `IsCanceled`, `WipLimit`) và danh sách `Transitions` (`FromStatus -> ToStatus`).
+  - `Priorities`: Chỉ lấy bộ mức ưu tiên tùy chỉnh của dự án (`ProjectId == projectId`) nếu dự án có cấu hình riêng (`IsCustomProjectConfiguration = true`); chỉ khi không có mới lấy mặc định hệ thống (`ProjectId == null`).
+  - `IssueTypes`: Tách rõ `ParentWorkItems` (`Story`, `Task`, `Bug`), `Subtasks` (`Sub-task`) và `Epic`.
+  - `Labels`: Danh sách nhãn đang sử dụng trong dự án.
+- **Request JSON-RPC mẫu**:
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 4,
+  "method": "tools/call",
+  "params": {
+    "name": "project_get_active_config",
+    "arguments": {
+      "projectId": "12"
+    }
+  }
+}
+```
+
+### 3.5. Tool: `backlog_get_stories`
+- **Mục đích**: Truy xuất toàn bộ các hạng mục đang nằm trong kho Product Backlog (`SprintId = null`), làm giàu đầy đủ `IssueKey`, `IssueType`, `IsUserStory`, `Priority`, `StatusName`, `Labels`, `EpicTitle`, `StoryPoints`, `EstimatedHours`, `ExistingSubtasks` và `AcceptanceCriteria` để AI vừa chuyển hóa các User Story thành đầu việc kỹ thuật hợp lý, vừa gắn `sourceBacklogIssueId` / `sourceBacklogIssueKey` giúp di chuyển hạng mục từ kho Backlog vào Sprint mà không bị trùng lặp.
 
 ---
 
@@ -369,7 +207,14 @@ Mở tệp cấu hình của Claude Desktop: `%APPDATA%\Claude\claude_desktop_co
         "run",
         "--project",
         "C:\\Users\\hoang\\Downloads\\ProjectMgmt\\ProjectMgmt.McpServer\\ProjectMgmt.McpServer.csproj"
-      ]
+      ],
+      "env": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "PROJECTMGMT_MCP_USER_ID": "YOUR_USER_ID",
+        "PROJECTMGMT_MCP_ORG_ID": "YOUR_ORG_ID",
+        "PROJECTMGMT_MCP_ALLOWED_PROJECTS": "YOUR_ALLOWED_PROJECT_IDS",
+        "PROJECTMGMT_API_TOKEN": "YOUR_API_TOKEN"
+      }
     }
   }
 }
@@ -384,38 +229,15 @@ Thêm vào tệp cấu hình MCP của Cursor / Roo Code (`.cursor/mcp.json`):
     "projectmgmt-ai-planner": {
       "command": "dotnet",
       "args": [
-        "C:\\Users\\hoang\\Downloads\\ProjectMgmt\\ProjectMgmt.McpServer\\bin\\Debug\\net8.0\\ProjectMgmt.McpServer.dll"
+        "C:\\Users\\hoang\\Downloads\\ProjectMgmt\\ProjectMgmt.McpServer\\bin\\Debug\\net10.0\\ProjectMgmt.McpServer.dll"
       ],
       "env": {
-        "ASPNETCORE_ENVIRONMENT": "Development"
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "PROJECTMGMT_MCP_USER_ID": "YOUR_USER_ID",
+        "PROJECTMGMT_MCP_ORG_ID": "YOUR_ORG_ID",
+        "PROJECTMGMT_MCP_ALLOWED_PROJECTS": "YOUR_ALLOWED_PROJECT_IDS",
+        "PROJECTMGMT_API_TOKEN": "YOUR_API_TOKEN"
       }
-    }
-  }
-}
-```
-
-### 3.3. Tool: `sprint_get_history_and_velocity`
-- **Mục đích**: Cung cấp vận tốc lịch sử (Velocity), danh sách User Story & Bug dở dang kèm khuyến nghị phân loại hành động kế thừa (Sprint Rollover).
-- **Lược đồ dữ liệu trả về**:
-  - `AverageVelocity`: Vận tốc trung bình qua các Sprint đã hoàn thành.
-  - `CompletedSprintsCount`: Số lượng Sprint đã đóng.
-  - `UnfinishedItemsFromSprint`: Danh sách các công việc chưa hoàn thành từ Sprint liền kề:
-    - `Key`, `Title`, `Type` (Bug, Story, Task), `Priority`, `Status`, `DueDate`, `IsOverdue`, `TimeSpentHours`.
-    - `RecommendedAction`:
-      - `Rollover_Hotfix_Highest`: Bug quá hạn hoặc dở dang, bắt buộc kế thừa vào Sprint mới với mức ưu tiên cao nhất (`Highest`).
-      - `Rollover_Continue_WIP`: Task dở dang (`In Progress`) có công sức đã bỏ ra (`TimeSpent > 0`), kế thừa vào Sprint mới để bảo vệ tiến độ.
-      - `Backlog_Reevaluate`: Task chưa làm (`To Do`) nhưng đã quá hạn, tự động chuyển về Product Backlog (`SprintId = null`) để PO đánh giá lại.
-      - `Candidate_Rollover`: Các hạng mục khác để AI và PO xem xét.
-- **Request JSON-RPC mẫu**:
-```json
-{
-  "jsonrpc": "2.0",
-  "id": 3,
-  "method": "tools/call",
-  "params": {
-    "name": "sprint_get_history_and_velocity",
-    "arguments": {
-      "projectId": "12"
     }
   }
 }
@@ -447,125 +269,22 @@ Dán dòng JSON sau vào terminal và nhấn Enter:
 ```json
 {"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}
 ```
-**Kết quả:** Server trả về đầy đủ 7 công cụ kèm inputSchema chuẩn xác.
-
-### 3.3. Tool: `sprint_get_history_and_velocity`
-- **Mục đích**: Cung cấp vận tốc lịch sử (Velocity), danh sách User Story & Bug dở dang kèm khuyến nghị phân loại hành động kế thừa (Sprint Rollover).
-- **Lược đồ dữ liệu trả về**:
-  - `AverageVelocity`: Vận tốc trung bình qua các Sprint đã hoàn thành.
-  - `CompletedSprintsCount`: Số lượng Sprint đã đóng.
-  - `UnfinishedItemsFromSprint`: Danh sách các công việc chưa hoàn thành từ Sprint liền kề:
-    - `Key`, `Title`, `Type` (Bug, Story, Task), `Priority`, `Status`, `DueDate`, `IsOverdue`, `TimeSpentHours`.
-    - `RecommendedAction`:
-      - `Rollover_Hotfix_Highest`: Bug quá hạn hoặc dở dang, bắt buộc kế thừa vào Sprint mới với mức ưu tiên cao nhất (`Highest`).
-      - `Rollover_Continue_WIP`: Task dở dang (`In Progress`) có công sức đã bỏ ra (`TimeSpent > 0`), kế thừa vào Sprint mới để bảo vệ tiến độ.
-      - `Backlog_Reevaluate`: Task chưa làm (`To Do`) nhưng đã quá hạn, tự động chuyển về Product Backlog (`SprintId = null`) để PO đánh giá lại.
-      - `Candidate_Rollover`: Các hạng mục khác để AI và PO xem xét.
-- **Request JSON-RPC mẫu**:
-```json
-{
-  "jsonrpc": "2.0",
-  "id": 3,
-  "method": "tools/call",
-  "params": {
-    "name": "sprint_get_history_and_velocity",
-    "arguments": {
-      "projectId": "12"
-    }
-  }
-}
-```
+**Kết quả:** Server trả về đầy đủ 8 công cụ kèm `inputSchema` chuẩn xác.
 
 ---
 
 ## 6. Danh mục Tệp Mã Nguồn Tham Chiếu Chuyên Đề 5
 
 | Thành phần | Vai trò kỹ thuật | Liên kết mã nguồn |
-| :### 3.3. Tool: `sprint_get_history_and_velocity`
-- **Mục đích**: Cung cấp vận tốc lịch sử (Velocity), danh sách User Story & Bug dở dang kèm khuyến nghị phân loại hành động kế thừa (Sprint Rollover).
-- **Lược đồ dữ liệu trả về**:
-  - `AverageVelocity`: Vận tốc trung bình qua các Sprint đã hoàn thành.
-  - `CompletedSprintsCount`: Số lượng Sprint đã đóng.
-  - `UnfinishedItemsFromSprint`: Danh sách các công việc chưa hoàn thành từ Sprint liền kề:
-    - `Key`, `Title`, `Type` (Bug, Story, Task), `Priority`, `Status`, `DueDate`, `IsOverdue`, `TimeSpentHours`.
-    - `RecommendedAction`:
-      - `Rollover_Hotfix_Highest`: Bug quá hạn hoặc dở dang, bắt buộc kế thừa vào Sprint mới với mức ưu tiên cao nhất (`Highest`).
-      - `Rollover_Continue_WIP`: Task dở dang (`In Progress`) có công sức đã bỏ ra (`TimeSpent > 0`), kế thừa vào Sprint mới để bảo vệ tiến độ.
-      - `Backlog_Reevaluate`: Task chưa làm (`To Do`) nhưng đã quá hạn, tự động chuyển về Product Backlog (`SprintId = null`) để PO đánh giá lại.
-      - `Candidate_Rollover`: Các hạng mục khác để AI và PO xem xét.
-- **Request JSON-RPC mẫu**:
-```json
-{
-  "jsonrpc": "2.0",
-  "id": 3,
-  "method": "tools/call",
-  "params": {
-    "name": "sprint_get_history_and_velocity",
-    "arguments": {
-      "projectId": "12"
-    }
-  }
-}
-```
-
---- | :### 3.3. Tool: `sprint_get_history_and_velocity`
-- **Mục đích**: Cung cấp vận tốc lịch sử (Velocity), danh sách User Story & Bug dở dang kèm khuyến nghị phân loại hành động kế thừa (Sprint Rollover).
-- **Lược đồ dữ liệu trả về**:
-  - `AverageVelocity`: Vận tốc trung bình qua các Sprint đã hoàn thành.
-  - `CompletedSprintsCount`: Số lượng Sprint đã đóng.
-  - `UnfinishedItemsFromSprint`: Danh sách các công việc chưa hoàn thành từ Sprint liền kề:
-    - `Key`, `Title`, `Type` (Bug, Story, Task), `Priority`, `Status`, `DueDate`, `IsOverdue`, `TimeSpentHours`.
-    - `RecommendedAction`:
-      - `Rollover_Hotfix_Highest`: Bug quá hạn hoặc dở dang, bắt buộc kế thừa vào Sprint mới với mức ưu tiên cao nhất (`Highest`).
-      - `Rollover_Continue_WIP`: Task dở dang (`In Progress`) có công sức đã bỏ ra (`TimeSpent > 0`), kế thừa vào Sprint mới để bảo vệ tiến độ.
-      - `Backlog_Reevaluate`: Task chưa làm (`To Do`) nhưng đã quá hạn, tự động chuyển về Product Backlog (`SprintId = null`) để PO đánh giá lại.
-      - `Candidate_Rollover`: Các hạng mục khác để AI và PO xem xét.
-- **Request JSON-RPC mẫu**:
-```json
-{
-  "jsonrpc": "2.0",
-  "id": 3,
-  "method": "tools/call",
-  "params": {
-    "name": "sprint_get_history_and_velocity",
-    "arguments": {
-      "projectId": "12"
-    }
-  }
-}
-```
-
---- | :### 3.3. Tool: `sprint_get_history_and_velocity`
-- **Mục đích**: Cung cấp vận tốc lịch sử (Velocity), danh sách User Story & Bug dở dang kèm khuyến nghị phân loại hành động kế thừa (Sprint Rollover).
-- **Lược đồ dữ liệu trả về**:
-  - `AverageVelocity`: Vận tốc trung bình qua các Sprint đã hoàn thành.
-  - `CompletedSprintsCount`: Số lượng Sprint đã đóng.
-  - `UnfinishedItemsFromSprint`: Danh sách các công việc chưa hoàn thành từ Sprint liền kề:
-    - `Key`, `Title`, `Type` (Bug, Story, Task), `Priority`, `Status`, `DueDate`, `IsOverdue`, `TimeSpentHours`.
-    - `RecommendedAction`:
-      - `Rollover_Hotfix_Highest`: Bug quá hạn hoặc dở dang, bắt buộc kế thừa vào Sprint mới với mức ưu tiên cao nhất (`Highest`).
-      - `Rollover_Continue_WIP`: Task dở dang (`In Progress`) có công sức đã bỏ ra (`TimeSpent > 0`), kế thừa vào Sprint mới để bảo vệ tiến độ.
-      - `Backlog_Reevaluate`: Task chưa làm (`To Do`) nhưng đã quá hạn, tự động chuyển về Product Backlog (`SprintId = null`) để PO đánh giá lại.
-      - `Candidate_Rollover`: Các hạng mục khác để AI và PO xem xét.
-- **Request JSON-RPC mẫu**:
-```json
-{
-  "jsonrpc": "2.0",
-  "id": 3,
-  "method": "tools/call",
-  "params": {
-    "name": "sprint_get_history_and_velocity",
-    "arguments": {
-      "projectId": "12"
-    }
-  }
-}
-```
-
---- |
-| **ProjectMgmt.McpServer** | Ứng dụng Console phục vụ kết nối JSON-RPC 2.0 Stdio ngoài | [`Program.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.McpServer/Program.cs#L20-L150) |
-| **SpecHubTools** | Công cụ đọc và tìm kiếm tài liệu đặc tả Spec Hub | [`SpecHubTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/SpecHubTools.cs#L45-L100) |
-| **BacklogTools** | Công cụ truy vấn User Story và độ ưu tiên Backlog | [`BacklogTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/BacklogTools.cs#L35-L75) |
-| **SprintTools** | Công cụ tính toán vận tốc (Velocity) và User Story dở dang | [`SprintTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/SprintTools.cs#L30-L70) |
-| **TeamTools** | Công cụ phân tích hồ sơ chuyên môn và số giờ làm việc | [`TeamTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/TeamTools.cs#L30-L70) |
-
+| :--- | :--- | :--- |
+| **AiIndexedMemoryEngine** | Bộ lập kế hoạch gọi MCP có chọn lọc (`PlanContextExecution` & `memory_recall`), tránh gọi dư thừa ở các lượt chào hỏi/hỏi đáp ngắn | [`AiIndexedMemoryEngine.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Services/Ai/AiIndexedMemoryEngine.cs) |
+| **ProjectMgmt.McpServer** | Ứng dụng Console phục vụ kết nối JSON-RPC 2.0 Stdio ngoài | [`Program.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.McpServer/Program.cs) |
+| **McpToolRegistry** | Bộ đăng ký và thực thi 8 công cụ MCP In-Process | [`McpToolRegistry.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/McpToolRegistry.cs) |
+| **ProjectActiveConfigResolver** | Bộ phân giải cấu hình thực tế đang áp dụng của dự án (Workflow, Priorities, IssueTypes, Labels) | [`ProjectActiveConfigResolver.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Services/Ai/ProjectActiveConfigResolver.cs) |
+| **SpecHubTools** | Công cụ đọc và tìm kiếm tài liệu đặc tả Spec Hub | [`SpecHubTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/SpecHubTools.cs) |
+| **BacklogTools** | Công cụ truy vấn cấu hình dự án (`project_get_active_config`), hạng mục Backlog (`backlog_get_stories`), siêu dữ liệu xuất Excel (`GetExportMetadataAsync`) & ảnh chụp nguồn gốc AI commit (`GetAiCommittedOriginSnapshotAsync`) | [`BacklogTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/BacklogTools.cs) |
+| **SprintTools** | Công cụ tính toán vận tốc (Velocity) và hạng mục dở dang theo trạng thái `IsDone` thực tế | [`SprintTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/SprintTools.cs) |
+| **TeamTools** | Công cụ phân tích hồ sơ chuyên môn, số giờ làm việc & ánh xạ tên hiển thị an toàn không lộ bí mật (`GetProjectMemberDisplayNamesAsync`) | [`TeamTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/TeamTools.cs) |
+| **AiExcelExportResolver** | Bộ phân giải phạm vi xuất Excel thông minh từ siêu dữ liệu MCP/DB & từ chối xuất khống khi thiếu dữ liệu | [`AiExcelExportResolver.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Services/Ai/AiExcelExportResolver.cs) |
+| **AiTaskRemovalResolver** | Bộ phân giải ứng viên gỡ khỏi Sprint / hoàn tác áp dụng / xóa công việc có thẻ xác nhận từ siêu dữ liệu MCP & lịch sử commit phiên | [`AiTaskRemovalResolver.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Services/Ai/AiTaskRemovalResolver.cs) |
+| **AiTaskQuickActionService** | Bộ điều phối tác vụ nhanh ngầm từ menu chuột phải / `...`: gọi `SpecHubTools.SearchAsync`, `TeamTools.GetDevCapacitiesAsync` và `ProjectActiveConfigResolver` rồi lưu bản nháp **chỉ trên Redis** chờ xác nhận | [`AiTaskQuickActionService.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Services/Ai/AiTaskQuickActionService.cs) |

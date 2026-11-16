@@ -23,6 +23,8 @@ export interface ProposedSubTaskDto {
 
 export interface ProposedTaskDto {
   id: string;
+  sourceBacklogIssueId?: string | null;
+  sourceBacklogIssueKey?: string | null;
   epicId?: string | null;
   epicTitle?: string | null;
   title: string;
@@ -45,19 +47,259 @@ export interface ProposedTaskDto {
   subtasks: ProposedSubTaskDto[];
 }
 
+export interface AiMemoryAnchorDto {
+  anchorKey: string;
+  turnIndex: number;
+  category: string;
+  title: string;
+  keywords: string;
+  summary: string;
+  detailContent: string;
+  createdAtUtc?: string;
+}
+
+export interface AiTurnTraceItemDto {
+  kind: string;
+  actionVerb: string;
+  target: string;
+  summary: string;
+  detail?: string | null;
+  durationMs?: number | null;
+  status: string;
+}
+
+export interface AiExcelExportSpecDto {
+  scope:
+    | 'project_all'
+    | 'single_sprint'
+    | 'sprint_list'
+    | 'backlog_only'
+    | 'single_task'
+    | 'filtered_tasks'
+    | 'task_detail'
+    | 'ai_proposal'
+    | string;
+  title: string;
+  subtitle?: string | null;
+  suggestedFileName?: string | null;
+  sprintIds?: string[];
+  sprintNames?: string[];
+  sprintStatuses?: string[];
+  issueIds?: string[];
+  issueKeys?: string[];
+  assigneeNames?: string[];
+  statusNames?: string[];
+  priorities?: string[];
+  issueTypes?: string[];
+  epicNames?: string[];
+  searchKeyword?: string | null;
+  includeSubtasks?: boolean;
+  includeLegend?: boolean;
+  blockedOnly?: boolean | null;
+  matchedItemCount?: number;
+  summaryDescription?: string | null;
+}
+
+export interface AiRemovalCandidateIssueDto {
+  issueId: string;
+  issueKey: string;
+  title: string;
+  issueType: string;
+  sprintId?: string | null;
+  sprintName?: string | null;
+  statusName: string;
+  priority: string;
+  storyPoints: number;
+  assigneeName?: string | null;
+  subtaskCount: number;
+  childIssueKeys: string[];
+  wasMovedFromBacklog: boolean;
+  isAiGenerated: boolean;
+  selectedByDefault: boolean;
+}
+
+export interface AiTaskRemovalPlanDto {
+  planId: string;
+  requestedMode: 'detach_to_backlog' | 'soft_delete' | string;
+  canDetachToBacklog: boolean;
+  canDelete: boolean;
+  hasAppliedFromSessionMatch: boolean;
+  targetScopeDescription: string;
+  status: 'pending' | 'executed' | 'cancelled' | string;
+  executedMode?: string | null;
+  completedMessage?: string | null;
+  candidates: AiRemovalCandidateIssueDto[];
+}
+
+export interface AiConfirmTaskRemovalResponse {
+  success: boolean;
+  errorCode?: string | null;
+  message: string;
+  mode: string;
+  affectedParentCount: number;
+  affectedSubtaskCount: number;
+  totalAffectedCount: number;
+  affectedIssueKeys: string[];
+}
+
+export interface AiQuickSubtaskCandidateDto {
+  tempId: string;
+  title: string;
+  description: string;
+  role: string;
+  estimatedHours: number;
+  storyPoints: number;
+  priority: string;
+  suggestedAssigneeUserId?: string | null;
+  suggestedAssigneeName?: string | null;
+  acceptanceCriteria: string[];
+  suggestedSkills: string[];
+  documentCitations: string[];
+  documentId?: string | null;
+  selected: boolean;
+}
+
+export interface AiQuickAssigneeCandidateDto {
+  rank: number;
+  userId: string;
+  displayName: string;
+  jobTitle?: string | null;
+  seniorityLevel?: string | null;
+  roles: string[];
+  totalScore: number;
+  loadBalanceScore: number;
+  skillMatchScore: number;
+  historyScore: number;
+  capacityScore: number;
+  activeSprintTasksCount: number;
+  remainingAvailableHours: number;
+  skills: string[];
+  reason: string;
+  isRecommended: boolean;
+}
+
+export interface AiQuickActionPlanDto {
+  actionId: string;
+  projectId: string;
+  organizationId: string;
+  userId: string;
+  issueId: string;
+  issueKey: string;
+  issueTitle: string;
+  issueType: string;
+  sprintId?: string | null;
+  sprintName: string;
+  actionType: 'subtask_breakdown' | 'assignee_suggestion' | string;
+  status: 'pending' | 'executed' | 'cancelled' | string;
+  executedMode?: string | null;
+  summary: string;
+  rationale: string;
+  stagedInRedis: boolean;
+  usedLlm: boolean;
+  modelUsed?: string | null;
+  warnings: string[];
+  documentCitations: string[];
+  traceItems: AiTurnTraceItemDto[];
+  proposedSubtasks: AiQuickSubtaskCandidateDto[];
+  assigneeCandidates: AiQuickAssigneeCandidateDto[];
+  recommendedUserId?: string | null;
+  createdAtUtc: string;
+  executedAtUtc?: string | null;
+  completedMessage?: string | null;
+}
+
+export interface AiQuickActionConfirmResponse {
+  success: boolean;
+  errorCode?: string | null;
+  message: string;
+  actionId: string;
+  actionType: string;
+  createdSubtaskCount: number;
+  updatedIssueId?: string | null;
+  assignedUserId?: string | null;
+  assignedUserName?: string | null;
+}
+
+export interface AiQuickActionStreamCallbacks {
+  onStepProgress?: (step: AiStepProgressEvent) => void;
+  onToolCall?: (tool: AiToolCallEvent) => void;
+  onPlanReady?: (plan: AiQuickActionPlanDto) => void;
+  onCompleted?: (data: { sessionId: string; totalDurationMs: number; taskCount: number; totalStoryPoints: number }) => void;
+  onError?: (err: { code: string; message: string }) => void;
+}
+
+export interface AiConversationTurnDto {
+  id: string;
+  role: 'user' | 'assistant' | string;
+  content: string;
+  fullContent?: string | null;
+  fileName?: string | null;
+  intent?: string | null;
+  actionType?: string | null;
+  taskCount?: number;
+  totalStoryPoints?: number;
+  thinkingSummary?: string | null;
+  durationMs?: number;
+  thoughts?: string | null;
+  referencedMemoryAnchors?: string[];
+  documentCitations?: string[];
+  traceItems?: AiTurnTraceItemDto[];
+  exportSpec?: AiExcelExportSpecDto | null;
+  removalPlan?: AiTaskRemovalPlanDto | null;
+  timestampUtc?: string;
+}
+
+export type AiConversationIntent =
+  | 'sprint_plan'
+  | 'backlog_plan'
+  | 'refine_proposal'
+  | 'project_qa'
+  | 'export_excel'
+  | 'remove_tasks'
+  | 'push_backlog'
+  | 'apply_sprint'
+  | 'out_of_scope_refusal';
+
 export interface AiSprintProposalDto {
   sessionId: string;
+  organizationId?: string | null;
   projectId: string;
+  userId?: string | null;
   targetSprintId?: string | null;
   sprintGoal: string;
   rationale: string;
   tags?: string[];
   totalEstimatedHours: number;
   totalStoryPoints: number;
+  workflowName?: string | null;
+  initialStatus?: string | null;
+  appliedWorkflowStatuses?: string[];
+  appliedPriorities?: string[];
+  appliedIssueTypes?: string[];
+  appliedLabels?: string[];
   tasks: ProposedTaskDto[];
   createdAtUtc?: string;
   /** Có khi AI không trả kết quả dùng được: bản nháp dựng sẵn (phân tích) hoặc đề xuất cũ giữ nguyên (làm lại). */
   fallbackReason?: string | null;
+  intent?: AiConversationIntent | string | null;
+  assistantReply?: string | null;
+  recommendedTarget?: 'sprint' | 'backlog' | string | null;
+  triggerAction?: 'none' | 'export_excel' | 'push_backlog' | 'apply_sprint' | 'confirm_remove_tasks' | string | null;
+  exportSpec?: AiExcelExportSpecDto | null;
+  pendingRemovalPlan?: AiTaskRemovalPlanDto | null;
+  conversationHistory?: AiConversationTurnDto[];
+  indexedMemories?: AiMemoryAnchorDto[];
+  totalConversationTurns?: number;
+  hasOlderMessages?: boolean;
+  oldestLoadedTurnIndex?: number | null;
+}
+
+export interface AiConversationMessagesPageDto {
+  sessionId: string;
+  totalCount: number;
+  oldestLoadedIndex?: number | null;
+  hasOlderMessages: boolean;
+  messages: AiConversationTurnDto[];
 }
 
 export interface AiStepProgressEvent {
@@ -74,6 +316,9 @@ export interface AiToolCallEvent {
   toolArguments?: unknown;
   summaryVi: string;
   durationMs?: number;
+  actionVerb?: string | null;
+  targetLabel?: string | null;
+  detailPreview?: string | null;
 }
 
 export interface AiApplySprintProposalResponse {
@@ -86,6 +331,7 @@ export interface AiApplySprintProposalResponse {
   createdIssueCount: number;
   createdTaskCount: number;
   createdSubtaskCount: number;
+  movedFromBacklogCount?: number;
   totalStoryPoints: number;
 }
 
@@ -120,6 +366,11 @@ export interface AiSessionSummary {
   totalStoryPoints: number;
   model: string;
   createdAtUtc: string;
+  title?: string | null;
+  turnCount?: number;
+  memoryCount?: number;
+  updatedAtUtc?: string | null;
+  lastIntent?: string | null;
 }
 
 export interface AiStreamCallbacks {
@@ -185,12 +436,16 @@ export class AiAgentService {
       file?: File | null;
       targetSprintId?: string | null;
       model?: string;
+      sessionId?: string | null;
     },
     callbacks: AiStreamCallbacks,
     abortSignal?: AbortSignal
   ): Promise<void> {
     const formData = new FormData();
     formData.append('projectId', params.projectId);
+    if (params.sessionId) {
+      formData.append('sessionId', params.sessionId);
+    }
     if (params.text) {
       formData.append('text', params.text);
     }
@@ -215,28 +470,105 @@ export class AiAgentService {
       headers['Authorization'] = `Bearer ${token}`;
     }
 
-    let response = await fetch(`${this.baseUrl}/decompose/stream`, {
+    await this.executeSseRequest(
+      `${this.baseUrl}/decompose/stream`,
+      formData,
+      headers,
+      (eventType, parsed) => this.dispatchEvent(eventType, parsed, callbacks),
+      (err) => callbacks.onError?.(err),
+      abortSignal
+    );
+  }
+
+  async streamQuickTaskAction(
+    params: {
+      projectId: string;
+      issueId: string;
+      actionType: 'subtask_breakdown' | 'assignee_suggestion';
+      model?: string;
+      customInstruction?: string;
+    },
+    callbacks: AiQuickActionStreamCallbacks,
+    abortSignal?: AbortSignal
+  ): Promise<void> {
+    const headers: Record<string, string> = {
+      Accept: 'text/event-stream',
+      'Content-Type': 'application/json',
+    };
+    const token = await this.getValidAccessToken();
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+
+    await this.executeSseRequest(
+      `${this.baseUrl}/quick-action/stream`,
+      JSON.stringify(params),
+      headers,
+      (eventType, parsed) => {
+        switch (eventType) {
+          case 'step_progress':
+            callbacks.onStepProgress?.(parsed);
+            break;
+          case 'tool_call':
+            callbacks.onToolCall?.(parsed);
+            break;
+          case 'proposal_ready':
+            callbacks.onPlanReady?.(parsed);
+            break;
+          case 'completed':
+            callbacks.onCompleted?.(parsed);
+            break;
+          case 'error':
+            callbacks.onError?.(parsed);
+            break;
+        }
+      },
+      (err) => callbacks.onError?.(err),
+      abortSignal
+    );
+  }
+
+  confirmQuickTaskAction(payload: {
+    actionId: string;
+    projectId: string;
+    mode: 'apply' | 'cancel';
+    selectedSubtasks?: Array<{ tempId: string; title?: string; assigneeUserId?: string | null }>;
+    selectedAssigneeUserId?: string | null;
+    overrideReason?: string;
+  }): Observable<AiQuickActionConfirmResponse> {
+    return this.http.post<AiQuickActionConfirmResponse>(`${this.baseUrl}/quick-action/confirm`, payload);
+  }
+
+  private async executeSseRequest(
+    url: string,
+    body: BodyInit,
+    headers: Record<string, string>,
+    onEvent: (eventType: string, parsed: any) => void,
+    onError: (err: { code: string; message: string }) => void,
+    abortSignal?: AbortSignal
+  ): Promise<void> {
+    let response = await fetch(url, {
       method: 'POST',
       headers,
-      body: formData,
+      body,
       signal: abortSignal,
     });
 
     if (response.status === 401) {
       const refreshedToken = await this.getValidAccessToken(true);
-      if (refreshedToken && refreshedToken !== token) {
+      if (refreshedToken && `Bearer ${refreshedToken}` !== headers['Authorization']) {
         headers['Authorization'] = `Bearer ${refreshedToken}`;
-        response = await fetch(`${this.baseUrl}/decompose/stream`, {
+        response = await fetch(url, {
           method: 'POST',
           headers,
-          body: formData,
+          body,
           signal: abortSignal,
         });
       }
     }
 
     if (!response.ok) {
-      callbacks.onError?.({
+      onError({
         code: `HTTP_${response.status}`,
         message: response.status === 401
           ? 'Phiên làm việc đã hết hạn hoặc không có quyền truy cập (HTTP 401). Vui lòng đăng nhập lại.'
@@ -246,7 +578,7 @@ export class AiAgentService {
     }
 
     if (!response.body) {
-      callbacks.onError?.({
+      onError({
         code: 'EMPTY_STREAM',
         message: 'Trình duyệt không hỗ trợ đọc luồng dữ liệu SSE.',
       });
@@ -285,7 +617,7 @@ export class AiAgentService {
 
         try {
           const parsed = JSON.parse(rawData);
-          this.dispatchEvent(eventType, parsed, callbacks);
+          onEvent(eventType, parsed);
         } catch {
           // Ignore malformed chunk
         }
@@ -345,8 +677,30 @@ export class AiAgentService {
     });
   }
 
-  getStagedProposal(sessionId: string): Observable<AiSprintProposalDto> {
-    return this.http.get<AiSprintProposalDto>(`${this.baseUrl}/proposal/${encodeURIComponent(sessionId)}`);
+  getStagedProposal(sessionId: string, tailLimit?: number): Observable<AiSprintProposalDto> {
+    let params = new HttpParams();
+    if (tailLimit && tailLimit > 0) {
+      params = params.set('tailLimit', String(tailLimit));
+    }
+    return this.http.get<AiSprintProposalDto>(`${this.baseUrl}/proposal/${encodeURIComponent(sessionId)}`, { params });
+  }
+
+  getSessionMessages(
+    sessionId: string,
+    projectId: string,
+    beforeIndex?: number | null,
+    limit = 12
+  ): Observable<AiConversationMessagesPageDto> {
+    let params = new HttpParams()
+      .set('projectId', projectId)
+      .set('limit', String(limit));
+    if (beforeIndex !== undefined && beforeIndex !== null) {
+      params = params.set('beforeIndex', String(beforeIndex));
+    }
+    return this.http.get<AiConversationMessagesPageDto>(
+      `${this.baseUrl}/sessions/${encodeURIComponent(sessionId)}/messages`,
+      { params }
+    );
   }
 
   applyProposal(payload: {
@@ -355,8 +709,19 @@ export class AiAgentService {
     targetSprintId?: string | null;
     sprintGoal: string;
     tasks: ProposedTaskDto[];
+    pushToBacklog?: boolean;
   }): Observable<AiApplySprintProposalResponse> {
     return this.http.post<AiApplySprintProposalResponse>(`${this.baseUrl}/apply`, payload);
+  }
+
+  confirmTaskRemoval(payload: {
+    sessionId: string;
+    projectId: string;
+    planId: string;
+    mode: 'detach_to_backlog' | 'soft_delete' | 'cancel';
+    issueIds: string[];
+  }): Observable<AiConfirmTaskRemovalResponse> {
+    return this.http.post<AiConfirmTaskRemovalResponse>(`${this.baseUrl}/remove-tasks/confirm`, payload);
   }
 
   getTokenUsage(projectId?: string): Observable<AiTokenUsageSummary> {
@@ -370,6 +735,14 @@ export class AiAgentService {
   getProjectSessions(projectId: string): Observable<AiSessionSummary[]> {
     const params = new HttpParams().set('projectId', projectId);
     return this.http.get<AiSessionSummary[]>(`${this.baseUrl}/sessions`, { params });
+  }
+
+  deleteSession(sessionId: string, projectId: string): Observable<{ success: boolean; message: string }> {
+    const params = new HttpParams().set('projectId', projectId);
+    return this.http.delete<{ success: boolean; message: string }>(
+      `${this.baseUrl}/sessions/${encodeURIComponent(sessionId)}`,
+      { params }
+    );
   }
 
   clearCache(sessionId?: string, projectId?: string): Observable<{ success: boolean; message: string }> {

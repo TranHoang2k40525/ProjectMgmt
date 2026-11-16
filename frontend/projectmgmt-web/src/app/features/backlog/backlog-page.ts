@@ -20,6 +20,7 @@ import {
 import { IdentityService } from '../../core/services/identity.service';
 import { ExcelDataService } from '../../core/services/excel-data.service';
 import { ToastService } from '../../core/services/toast.service';
+import { AiQuickActionService } from '../../core/services/ai-quick-action.service';
 import { ContextMenuComponent, ContextMenuItemAction } from '../../shared/components/context-menu.component';
 
 import { NoProjectStateComponent } from '../../shared/components/no-project-state/no-project-state.component';
@@ -40,6 +41,7 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
   readonly projectService = inject(ProjectManagementService);
   readonly excelService = inject(ExcelDataService);
   readonly toastService = inject(ToastService);
+  readonly aiQuickAction = inject(AiQuickActionService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly realtimeService = inject(RealtimeService);
@@ -53,16 +55,16 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
 
   readonly projectMembers = computed(() => this.projectService.currentProject()?.members ?? []);
 
-  readonly canManageSprints = computed(() => {
-    if (this.identityService.isSystemAdmin()) return true;
-    const myId = this.identityService.authState().currentUser?.id;
-    if (!myId) return false;
-    const proj = this.projectService.currentProject();
-    if (proj.leadUserId && proj.leadUserId.toLowerCase() === myId.toLowerCase()) return true;
-    const myMember = (proj.members || []).find(m => m.userId && m.userId.toLowerCase() === myId.toLowerCase());
-    if (myMember && ['Project Lead', 'ProjectManager', 'Scrum Master', 'ScrumMaster', 'ProductOwner'].includes(myMember.role)) return true;
-    return false;
-  });
+  readonly canManageSprints = this.projectService.canManageSprints;
+  readonly canUseAiAssistant = this.projectService.canUseAiAssistant;
+  readonly canCreateIssue = this.projectService.canCreateIssue;
+  readonly canEditIssue = this.projectService.canEditIssue;
+  readonly canDeleteIssue = this.projectService.canDeleteIssue;
+  readonly canTransitionIssue = this.projectService.canTransitionIssue;
+  readonly canAssignIssue = this.projectService.canAssignIssue;
+  readonly canRankBacklog = this.projectService.canRankBacklog;
+  readonly canAiBreakdown = this.projectService.canAiBreakdown;
+  readonly canAiAssign = this.projectService.canAiAssign;
 
   // Search & Filter State
   searchQuery = signal<string>('');
@@ -96,9 +98,14 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
 
   onAiProposalApplied(): void {
     this.showAiDecomposeModal.set(false);
+    this.onAiDataChanged();
+  }
+
+  onAiDataChanged(): void {
     const proj = this.projectService.currentProject();
     if (proj?.id) {
-      this.projectService.selectProject(proj);
+      this.projectService.loadWorkspace(proj.id);
+      this.projectService.loadProjectLabels(proj.id);
     }
   }
 
@@ -113,6 +120,7 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
   activeInlineSprintId = signal<string | null>(null);
 
   toggleInlineCreate(sprintId: string): void {
+    if (!this.canCreateIssue()) return;
     if (this.activeInlineSprintId() === sprintId) {
       this.activeInlineSprintId.set(null);
     } else {
@@ -192,8 +200,9 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
   readonly sprints = this.projectService.sprints;
   readonly workItems = this.projectService.workItems;
   readonly epics = this.projectService.epics;
+  readonly workflowStatuses = this.projectService.orderedStatuses;
   readonly statusNames = computed(() => {
-    const s = this.projectService.projectStatuses().map(st => st.name);
+    const s = this.workflowStatuses().map(st => st.name);
     return s.length > 0 ? s : ['To Do', 'In Progress', 'Code Review', 'Done'];
   });
   readonly issueTypes = computed(() => {
@@ -310,6 +319,10 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
   // Nếu thả ra ngoài danh sách, CDK tự động hoàn vị trí ban đầu.
   onSprintDrop(event: CdkDragDrop<WorkItem[]>, targetSprintId: string, targetSprintName: string): void {
     if (event.previousContainer === event.container) {
+      if (!this.canRankBacklog()) {
+        event.item.reset();
+        return;
+      }
       if (event.previousIndex !== event.currentIndex) {
         const list = [...event.container.data];
         moveItemInArray(list, event.previousIndex, event.currentIndex);
@@ -317,6 +330,11 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
       } else {
         event.item.reset();
       }
+      return;
+    }
+
+    if (!this.canEditIssue() && !this.canManageSprints()) {
+      event.item.reset();
       return;
     }
 
@@ -348,33 +366,26 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
 
     switch (event.action) {
       case 'status':
-        if (event.value) {
-          const val = event.value;
-          const statusMap: Record<string, string> = {
-            'TO_DO': 'To Do',
-            'IN_PROGRESS': 'In Progress',
-            'CODE_REVIEW': 'Code Review',
-            'DONE': 'Done'
-          };
-          const targetStatus = statusMap[val] || val;
-          this.projectService.updateWorkItemStatus(item.id, targetStatus);
+        if (event.value && this.canTransitionIssue()) {
+          this.projectService.updateWorkItemStatus(item.id, event.value);
         }
         break;
 
       case 'assign': {
+        if (!this.canAssignIssue()) break;
         const myName = this.identityService.authState().currentUser?.displayName || 'Tôi';
         this.projectService.updateWorkItemAssignee(item.id, myName);
         break;
       }
 
       case 'ai-breakdown':
-        this.projectService.activeDrawerTask.set(item);
-        this.toastService.info('AI Breakdown', `Mở xem gợi ý Sub-task cho [${item.issueKey}]`);
+        if (!this.canAiBreakdown()) break;
+        this.aiQuickAction.triggerBreakdown(item);
         break;
 
       case 'ai-assign':
-        this.projectService.activeDrawerTask.set(item);
-        this.toastService.info('AI Assign', `Đang gợi ý người xử lý cho [${item.issueKey}]`);
+        if (!this.canAiAssign()) break;
+        this.aiQuickAction.triggerAssignSuggestion(item);
         break;
 
       case 'copy':
@@ -383,6 +394,7 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
         break;
 
       case 'delete':
+        if (!this.canDeleteIssue()) break;
         this.projectService.deleteWorkItem(item.id);
         this.toastService.warning('Đã Xóa', `Đã xóa [${item.issueKey}]`);
         break;
@@ -415,11 +427,16 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
 
   startEditingTaskTitle(item: WorkItem, event?: Event): void {
     if (event) event.stopPropagation();
+    if (!this.canEditIssue()) return;
     this.editingTaskId.set(item.id);
     this.editingTaskTitle.set(item.title);
   }
 
   saveEditingTaskTitle(taskId: string): void {
+    if (!this.canEditIssue()) {
+      this.editingTaskId.set(null);
+      return;
+    }
     const title = this.editingTaskTitle().trim();
     if (title) {
       const item = this.workItems().find(task => task.id === taskId);
@@ -430,12 +447,17 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
 
   startEditingStoryPoints(item: WorkItem, event?: Event): void {
     event?.stopPropagation();
+    if (!this.canEditIssue()) return;
     this.editingStoryPointsTaskId.set(item.id);
     this.editingStoryPointsValue.set(item.storyPoints ?? 0);
   }
 
   saveStoryPoints(taskId: string, event?: Event): void {
     event?.stopPropagation();
+    if (!this.canEditIssue()) {
+      this.editingStoryPointsTaskId.set(null);
+      return;
+    }
     const value = Math.max(0, Math.min(999, Number(this.editingStoryPointsValue()) || 0));
     this.projectService.updateWorkItemStoryPoints(taskId, value);
     this.editingStoryPointsTaskId.set(null);
@@ -443,6 +465,7 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
 
   updateInlinePriorityNext(taskId: string, currentPriority: WorkItem['priority'], event?: Event): void {
     if (event) event.stopPropagation();
+    if (!this.canEditIssue()) return;
     const priorities = this.projectService.projectPriorities();
     if (priorities && priorities.length > 0) {
       const names = priorities.map(p => p.name);
@@ -465,17 +488,23 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
 
   toggleStatusDropdown(taskId: string, event: Event): void {
     event.stopPropagation();
+    if (!this.canTransitionIssue()) return;
     this.activeStatusDropdownTaskId.update(curr => curr === taskId ? null : taskId);
     this.activeEpicDropdownTaskId.set(null);
     this.activeMenuTaskId.set(null);
+    this.isFilterMenuOpen.set(false);
+    this.contextMenuVisible.set(false);
   }
 
   toggleEpicDropdown(taskId: string, event: Event): void {
     event.stopPropagation();
     event.preventDefault();
+    if (!this.canEditIssue()) return;
     this.activeEpicDropdownTaskId.update(curr => curr === taskId ? null : taskId);
     this.activeStatusDropdownTaskId.set(null);
     this.activeMenuTaskId.set(null);
+    this.isFilterMenuOpen.set(false);
+    this.contextMenuVisible.set(false);
   }
 
   toggleFilterMenu(event?: Event): void {
@@ -484,6 +513,7 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
     this.activeStatusDropdownTaskId.set(null);
     this.activeEpicDropdownTaskId.set(null);
     this.activeMenuTaskId.set(null);
+    this.contextMenuVisible.set(false);
   }
 
   selectTaskEpic(taskId: string, epicName: string | null, event?: Event): void {
@@ -491,6 +521,7 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
       event.stopPropagation();
       event.preventDefault();
     }
+    if (!this.canEditIssue()) return;
     const epic = this.epics().find(e => e.name === epicName);
     this.projectService.updateWorkItemEpic(taskId, epicName || '', epic?.color || 'indigo');
     this.activeEpicDropdownTaskId.set(null);
@@ -554,6 +585,42 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
     if (lower === 'done') return '#22C55E';
     if (lower === 'to do' || lower === 'backlog') return '#42526E';
     return '#0052CC';
+  }
+
+  isDoneStatus(statusName?: string | null): boolean {
+    return this.projectService.isDoneStatusName(statusName);
+  }
+
+  getStatusPillClass(statusName?: string | null): string {
+    const normalized = (statusName || '').trim().toLowerCase();
+    const matched = this.projectService.projectStatuses().find(s => s.name.trim().toLowerCase() === normalized);
+    const category = (matched?.category || '').toLowerCase();
+    if (matched?.isDone || category === 'done' || normalized === 'done' || normalized === 'released' || normalized === 'closed') {
+      return 'status-done';
+    }
+    if (normalized.includes('review') || normalized.includes('qa') || normalized.includes('test')) {
+      return 'status-review';
+    }
+    if (matched?.isActiveWork || category === 'in progress' || normalized === 'in progress' || normalized.includes('dev')) {
+      return 'status-progress';
+    }
+    return 'status-todo';
+  }
+
+  isUrgentPriority(priority?: string | null): boolean {
+    const normalized = (priority || '').trim().toLowerCase();
+    if (!normalized) return false;
+    const matched = this.projectService.projectPriorities().find(p => p.name.trim().toLowerCase() === normalized);
+    if (matched) return matched.level <= 1;
+    return normalized === 'urgent' || normalized === 'highest' || normalized === 'blocker' || normalized === 'critical';
+  }
+
+  isHighPriority(priority?: string | null): boolean {
+    const normalized = (priority || '').trim().toLowerCase();
+    if (!normalized || this.isUrgentPriority(priority)) return false;
+    const matched = this.projectService.projectPriorities().find(p => p.name.trim().toLowerCase() === normalized);
+    if (matched) return matched.level === 2;
+    return normalized === 'high' || normalized === 'major';
   }
 
   isItemReady(item: WorkItem): boolean {
@@ -767,6 +834,25 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
   }
 
   readonly activeSprintDetail = signal<Sprint | null>(null);
+  readonly deletingSprint = signal<Sprint | null>(null);
+
+  promptDeleteSprint(sprint: Sprint, event?: Event): void {
+    if (event) event.stopPropagation();
+    if (!this.canManageSprints()) return;
+    this.deletingSprint.set(sprint);
+  }
+
+  confirmDeleteSprint(): void {
+    const sprint = this.deletingSprint();
+    if (!sprint) return;
+    const sprintName = sprint.name;
+    if (this.activeSprintDetail()?.id === sprint.id) {
+      this.closeSprintDetail();
+    }
+    this.projectService.deleteSprint(sprint.id);
+    this.deletingSprint.set(null);
+    this.toastService.success('Đã Xóa Sprint', `Chu kỳ "${sprintName}" đã được xóa; các công việc bên trong đã chuyển về kho Backlog.`);
+  }
 
   onSprintHeaderClick(sprint: Sprint, event: MouseEvent): void {
     const target = event.target as HTMLElement;
@@ -809,6 +895,7 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
   }
 
   saveSprintDetail(): void {
+    if (!this.canManageSprints()) return;
     const sprint = this.activeSprintDetail();
     if (!sprint) return;
     const name = this.editingSprintName().trim();
@@ -940,6 +1027,7 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
 
   startEditingSprint(sprint: Sprint, event?: Event): void {
     if (event) event.stopPropagation();
+    if (!this.canManageSprints()) return;
     this.editingSprintId.set(sprint.id);
     this.editingSprintName.set(sprint.name);
     this.editingSprintGoal.set(sprint.goal || '');
@@ -948,6 +1036,10 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
   }
 
   saveEditingSprint(sprintId: string): void {
+    if (!this.canManageSprints()) {
+      this.editingSprintId.set(null);
+      return;
+    }
     const name = this.editingSprintName().trim();
     if (name) {
       this.projectService.updateSprintInfo(sprintId, name, this.editingStartDate(), this.editingEndDate(), this.editingSprintGoal());
@@ -968,6 +1060,7 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
   onEscape(): void {
     this.closeAllPopups();
     this.showNewEpicModal.set(false);
+    this.deletingSprint.set(null);
   }
 
   openTask(item: WorkItem, event?: Event): void {
@@ -976,6 +1069,7 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
   }
 
   createSprint(): void {
+    if (!this.canManageSprints()) return;
     this.projectService.addNewSprint();
     this.toastService.success('Tạo Sprint', 'Đã thêm Sprint mới.');
   }
@@ -1018,7 +1112,7 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
   }
 
   createEpic(): void {
-    if (!this.newEpicName.trim()) return;
+    if (!this.canCreateIssue() || !this.newEpicName.trim()) return;
     const name = this.newEpicName.trim();
     this.projectService.addEpic(name, this.newEpicColor);
     this.toastService.success('Tạo Epic', `Đã tạo Epic "${name}".`);
@@ -1067,6 +1161,7 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
 
   openSubtaskInput(taskId: string, event?: Event): void {
     if (event) event.stopPropagation();
+    if (!this.canCreateIssue()) return;
     this.activeSubtaskInputId.set(taskId);
     if (!this.expandedSubtasks()[taskId]) {
       this.expandedSubtasks.update(m => ({ ...m, [taskId]: true }));
@@ -1074,6 +1169,7 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
   }
 
   createInlineSubtask(parentId: string): void {
+    if (!this.canCreateIssue()) return;
     const title = this.subtaskTitleMap[parentId];
     if (!title || !title.trim()) return;
 
@@ -1085,6 +1181,7 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
 
   // --- Inline Quick Task Creation per Sprint ---
   createInlineSprintTask(sprintId: string, sprintName: string): void {
+    if (!this.canCreateIssue()) return;
     const title = this.inlineTaskTitleMap[sprintId];
     if (!title || !title.trim()) return;
 
@@ -1112,6 +1209,7 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
   // --- Sprint Header Controls ---
   toggleSprintStatus(sprint: Sprint, event?: Event): void {
     if (event) event.stopPropagation();
+    if (!this.canManageSprints()) return;
     if (sprint.status === 'future') {
       this.projectService.updateSprintStatus(sprint.id, 'active');
       this.toastService.success('Kích hoạt Sprint', `Sprint "${sprint.name}" đã bắt đầu.`);
@@ -1125,6 +1223,7 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
 
   moveSprintToBacklog(sprint: Sprint, event?: Event): void {
     if (event) event.stopPropagation();
+    if (!this.canManageSprints()) return;
     this.projectService.moveSprintItemsToBacklog(sprint.id);
     this.toastService.info('Chuyển Công Việc', `Công việc trong ${sprint.name} đã chuyển về Backlog.`);
   }
@@ -1142,6 +1241,7 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
 
   updateInlineStatus(taskId: string, statusName: string, event?: Event): void {
     if (event) event.stopPropagation();
+    if (!this.canTransitionIssue()) return;
     this.projectService.updateWorkItemStatus(taskId, statusName);
   }
 
@@ -1168,6 +1268,7 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
 
   updateWorkItemSprint(taskId: string, sprintId: string, sprintName: string, event?: Event): void {
     if (event) event.stopPropagation();
+    if (!this.canEditIssue() && !this.canManageSprints()) return;
     this.projectService.updateWorkItemSprint(taskId, sprintId, sprintName);
     this.toastService.info('Chuyển Sprint', `Đã gán vào ${sprintName}`);
   }
@@ -1175,10 +1276,15 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
   toggleRowMenu(taskId: string, event: Event): void {
     event.stopPropagation();
     this.activeMenuTaskId.update(curr => curr === taskId ? null : taskId);
+    this.activeStatusDropdownTaskId.set(null);
+    this.activeEpicDropdownTaskId.set(null);
+    this.isFilterMenuOpen.set(false);
+    this.contextMenuVisible.set(false);
   }
 
   assignToMe(taskId: string, event?: Event): void {
     if (event) event.stopPropagation();
+    if (!this.canAssignIssue()) return;
     const myName = this.identityService.authState().currentUser?.displayName || 'Tôi';
     this.projectService.updateWorkItemAssignee(taskId, myName);
     this.activeMenuTaskId.set(null);
@@ -1186,6 +1292,7 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
 
   cloneItem(taskId: string, event?: Event): void {
     if (event) event.stopPropagation();
+    if (!this.canCreateIssue()) return;
     const cloned = this.projectService.cloneWorkItem(taskId);
     if (cloned) {
       this.toastService.success('Nhân bản', 'Đã tạo bản sao công việc thành công.');
@@ -1195,6 +1302,7 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
 
   deleteItem(taskId: string, event?: Event): void {
     if (event) event.stopPropagation();
+    if (!this.canDeleteIssue()) return;
     this.projectService.deleteWorkItem(taskId);
     this.toastService.warning('Đã Xóa Công Việc', 'Đã xóa công việc khỏi hệ thống.');
     this.activeMenuTaskId.set(null);
@@ -1217,6 +1325,7 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
   }
 
   bulkChangeStatus(newStatus: string): void {
+    if (!this.canTransitionIssue()) return;
     const ids = this.selectedTaskIds();
     if (ids.length === 0) return;
     this.projectService.bulkUpdateStatus(ids, newStatus);
@@ -1225,6 +1334,7 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
   }
 
   bulkChangeSprint(sprintId: string, fallbackSprintName: string = 'Sprint đã chọn'): void {
+    if (!this.canEditIssue() && !this.canManageSprints()) return;
     const ids = this.selectedTaskIds();
     if (ids.length === 0) return;
     const sprintName = this.sprints().find(s => s.id === sprintId)?.name ?? fallbackSprintName;
@@ -1234,6 +1344,7 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
   }
 
   bulkDeleteTasks(): void {
+    if (!this.canDeleteIssue()) return;
     const ids = this.selectedTaskIds();
     if (ids.length === 0) return;
     this.projectService.bulkDelete(ids);
@@ -1244,11 +1355,100 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
   // --- Quick Exports ---
   exportExcel(): void {
     const proj = this.projectService.currentProject();
-    const projectKey = proj.projectKey || 'PROJECT';
+    const projectKey = proj.projectKey || 'ProjectMgmt';
+    const projectName = proj.name || projectKey;
+    const statuses = this.projectService.projectStatuses();
     const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-    const filename = `${projectKey}_Backlog_Export_${dateStr}.xlsx`;
-    this.excelService.exportToExcel(this.workItems(), filename, this.sprints(), proj.name || projectKey);
+    const selectedIds = this.selectedTaskIds();
+
+    if (selectedIds.length > 0) {
+      const filename = `${projectKey}_Cong_Viec_Chon_${dateStr}.xlsx`;
+      this.excelService.exportWithOptions(this.workItems(), this.sprints(), {
+        scope: 'filtered_tasks',
+        flatOnly: true,
+        filename,
+        title: `DANH SÁCH CÔNG VIỆC ĐÃ CHỌN (${selectedIds.length} MỤC) - ${projectName.toUpperCase()}`,
+        issueIds: selectedIds,
+        includeSubtasks: true,
+        includeLegend: true,
+        projectName,
+        projectKey,
+        projectStatuses: statuses,
+      });
+      this.toastService.success('Xuất Excel thành công', `Đã xuất ${selectedIds.length} công việc đã chọn ra tệp: ${filename}`);
+      return;
+    }
+
+    if (this.hasActiveFilters()) {
+      const filtered = this.filteredWorkItems();
+      const filename = `${projectKey}_Backlog_Loc_${dateStr}.xlsx`;
+      this.excelService.exportWithOptions(filtered, this.sprints(), {
+        scope: 'filtered_tasks',
+        flatOnly: true,
+        filename,
+        title: `DANH SÁCH CÔNG VIỆC THEO BỘ LỌC - ${projectName.toUpperCase()}`,
+        includeSubtasks: true,
+        includeLegend: true,
+        projectName,
+        projectKey,
+        projectStatuses: statuses,
+      });
+      this.toastService.success('Xuất Excel thành công', `Đã xuất danh sách đang lọc (${filtered.length} mục): ${filename}`);
+      return;
+    }
+
+    const filename = `${projectKey}_Bao_Cao_Du_An_${dateStr}.xlsx`;
+    this.excelService.exportWithOptions(this.workItems(), this.sprints(), {
+      scope: 'project_all',
+      filename,
+      includeSubtasks: true,
+      includeLegend: true,
+      projectName,
+      projectKey,
+      projectStatuses: statuses,
+    });
     this.toastService.success('Xuất Excel thành công', `Đã tải xuống bảng Excel: ${filename}`);
+  }
+
+  exportSprintExcel(sprint: Sprint, event?: Event): void {
+    event?.stopPropagation();
+    const proj = this.projectService.currentProject();
+    const projectKey = proj.projectKey || 'ProjectMgmt';
+    const projectName = proj.name || projectKey;
+    const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    const safeSprint = (sprint.name || 'Sprint').replace(/[^\w\-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 28) || 'Sprint';
+    const filename = `${projectKey}_${safeSprint}_${dateStr}.xlsx`;
+    this.excelService.exportWithOptions(this.workItems(), this.sprints(), {
+      scope: 'single_sprint',
+      filename,
+      sprintIds: [sprint.id],
+      sprintNames: [sprint.name],
+      includeSubtasks: true,
+      includeLegend: true,
+      projectName,
+      projectKey,
+      projectStatuses: this.projectService.projectStatuses(),
+    });
+    this.toastService.success('Xuất Excel Sprint', `Đã tải xuống báo cáo ${sprint.name}: ${filename}`);
+  }
+
+  exportBacklogPoolExcel(event?: Event): void {
+    event?.stopPropagation();
+    const proj = this.projectService.currentProject();
+    const projectKey = proj.projectKey || 'ProjectMgmt';
+    const projectName = proj.name || projectKey;
+    const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    const filename = `${projectKey}_Kho_Backlog_${dateStr}.xlsx`;
+    this.excelService.exportWithOptions(this.workItems(), this.sprints(), {
+      scope: 'backlog_only',
+      filename,
+      includeSubtasks: true,
+      includeLegend: true,
+      projectName,
+      projectKey,
+      projectStatuses: this.projectService.projectStatuses(),
+    });
+    this.toastService.success('Xuất Excel Kho Backlog', `Đã tải xuống bảng Kho Product Backlog: ${filename}`);
   }
 }
 

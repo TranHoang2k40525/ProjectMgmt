@@ -11,7 +11,12 @@ public sealed class AiApplySprintProposalRequest
 
     public Guid? TargetSprintId { get; set; }
 
-    [Required]
+    /// <summary>
+    /// When true, pushes the proposed work items and subtasks directly into the Product Backlog (SprintId = null)
+    /// instead of assigning them to a Sprint.
+    /// </summary>
+    public bool PushToBacklog { get; set; }
+
     public string SprintGoal { get; set; } = string.Empty;
 
     public List<ProposedTaskDto> Tasks { get; set; } = [];
@@ -49,9 +54,11 @@ public sealed class AiApplySprintProposalResponse
     public int CreatedIssueCount { get; set; }
     public int CreatedTaskCount { get; set; }
     public int CreatedSubtaskCount { get; set; }
+    public int MovedFromBacklogCount { get; set; }
     public int RolloverTaskCount { get; set; }
     public int BacklogReturnedCount { get; set; }
     public decimal TotalStoryPoints { get; set; }
+    public List<string> Warnings { get; set; } = [];
     public List<AiCreatedIssueItemDto> CreatedIssues { get; set; } = [];
 }
 
@@ -63,5 +70,8 @@ public sealed class AiCreatedIssueItemDto
     public string Type { get; set; } = string.Empty;
     public Guid? ParentIssueId { get; set; }
     public decimal? StoryPoints { get; set; }
+    public bool MovedFromBacklog { get; set; }
+    public Guid? SprintId { get; set; }
+    public string? SprintName { get; set; }
 }
 

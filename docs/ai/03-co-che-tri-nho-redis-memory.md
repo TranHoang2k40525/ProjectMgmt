@@ -2,299 +2,208 @@
 
 ---
 
-## 1. Bản chất & Phân loại Trí nhớ AI trong Hệ thống
-Trong kỹ thuật phần mềm tích hợp AI, một Agent thông minh không thể chỉ tồn tại dưới dạng "Stateless" (không lưu trạng thái). Nếu không có cơ chế trí nhớ, Agent sẽ quên sạch ngữ cảnh ngay sau khi hoàn thành một lượt suy luận, không thể duy trì phiên hội thoại để người dùng chỉnh sửa, và có nguy cơ ghi dữ liệu rác trực tiếp vào cơ sở dữ liệu sản xuất.
+## 1. Bản chất & Kiến trúc Trí nhớ Đa tầng Kết hợp Redis + MySQL
+Trong kỹ thuật phần mềm tích hợp AI, một Trợ lý thông minh thực thụ không thể chỉ lưu ngữ cảnh tạm bợ trong RAM hay để mất cuộc hội thoại khi hết TTL. Nếu chỉ dùng Redis thuần không có tầng lưu bền vững, người dùng sẽ mất phiên làm việc cũ khi cache hết hạn; mặt khác, nếu nạp nguyên văn hàng chục lượt chat cũ vào prompt thì mô hình sẽ tốn token và suy luận loãng.
 
-Dự án thiết kế một **Kiến trúc Trí nhớ 4 Tầng Đa Cấp (Four-Tier AI Memory Architecture)**:
+Dự án triển khai **Kiến trúc Trí nhớ 4 Tầng Kết hợp Chỉ mục Hóa Ngữ cảnh & Lưu trữ Kép (Hybrid Redis + MySQL + Indexed Memory `#mem-X`)**:
 
 ```mermaid
 flowchart TD
     subgraph T1["TẦNG 1: TRÍ NHỚ LÀM VIỆC TỨC THỜI (WORKING MEMORY)"]
-        WM1["Cửa sổ Ngữ cảnh của Mô hình Trí tuệ Nhân tạo"]
-        WM2["Vùng nhớ Tạm thời lưu Kết quả Tra cứu Công cụ"]
-        WM3["Thời gian tồn tại: Trong suốt tiến trình phân rã (vài giây đến vài chục giây)"]
+        WM1["Chuỗi Hội thoại Đa lượt Thực thụ + Tóm tắt Ràng buộc Phiên"]
+        WM2["Kết quả Truy xuất Chọn lọc + Mảnh Trí nhớ (#mem-X) + Chi tiết Việc Đang Staging"]
+        WM3["Hiển thị Nhật ký Suy nghĩ (mặc định đóng) trong suốt lượt xử lý"]
     end
 
-    subgraph T2["TẦNG 2: TRÍ NHỚ PHIÊN TẠM THỜI (STAGING SESSION MEMORY)"]
-        SM1["Lưu trữ trên Hệ thống Bộ nhớ đệm Phân tán Đàn hồi"]
-        SM2["Chứa toàn bộ đề xuất: Mục tiêu, Epics, Tasks, Subtasks, Nghiệm thu & Trích dẫn"]
-        SM3["Thời gian tồn tại: Tự động giải phóng sau thời hạn an toàn quy định"]
-        SM4["Cho phép Người dùng Rà soát, Hiệu chỉnh hoặc Yêu cầu Tái tạo độc lập"]
+    subgraph T2["TẦNG 2: BỘ NHỚ ĐỆM NÓNG & STAGING PHÂN TÁN (REDIS HOT CACHE)"]
+        SM1["Lưu nóng trên Bộ nhớ đệm Phân tán Đàn hồi theo mã phiên"]
+        SM2["Chứa bản đề xuất đang duyệt kèm lịch sử hội thoại, log suy nghĩ & từ khóa chỉ mục"]
+        SM3["Đáp ứng truy cập tức thì ở cấp độ mili-giây giữa các lượt trao đổi liên tiếp"]
     end
 
-    subgraph T3["TẦNG 3: BỘ NHỚ LỊCH SỬ PHIÊN DỰ ÁN (PROJECT SESSION MEMORY)"]
-        PM1["Quản lý bởi Bộ Giám sát Tài nguyên & Lịch sử Phiên"]
-        PM2["Lưu vết các phiên phân rã Sprint của từng dự án theo thời gian"]
-        PM3["Lưu vết chỉ số tài nguyên, độ trễ và tỷ lệ hoàn tất thành công"]
-        PM4["Hỗ trợ khôi phục phiên làm việc trước đó trực tiếp từ giao diện"]
+    subgraph T3["TẦNG 3: KHO PHIÊN HỘI THOẠI BỀN VỮNG & CHỈ MỤC TRÍ NHỚ TRONG CSDL"]
+        PM1["Lưu trữ Đích thực Cuộc Hội thoại Đa lượt (không phải từng câu hỏi rời rạc)"]
+        PM2["Khóa chặt theo Bộ ba Phạm vi: Tổ chức - Dự án - Người dùng"]
+        PM3["Đánh Chỉ mục Ngữ cảnh Từng Mảnh (#mem-1, #mem-2...) để Agent trỏ thẳng khi cần"]
+        PM4["Tự động khôi phục lên Bộ nhớ đệm Nóng khi mở lại phiên cũ & hỗ trợ Xóa phiên"]
     end
 
     subgraph T4["TẦNG 4: TRÍ NHỚ DÀI HẠN CỐ ĐỊNH (LONG-TERM GROUNDING MEMORY)"]
         LM1["Kho tài liệu đặc tả kỹ thuật và biên bản họp dự án"]
         LM2["Lịch sử chu kỳ, vận tốc thực tế và danh mục công việc tồn đọng"]
-        LM3["Bộ quy chuẩn dự án: Trạng thái quy trình, loại công việc, mức ưu tiên"]
+        LM3["Bộ quy chuẩn dự án đang áp dụng: Quy trình, loại việc, mức ưu tiên, nhãn"]
         LM4["Hồ sơ năng lực, cơ cấu chuyên môn và định mức giờ của đội ngũ"]
-        LM5["Không gian lưu trữ Vector phục vụ tìm kiếm ngữ nghĩa chuyên sâu"]
     end
 
-    T1 -->|Khi suy luận hoàn tất, lưu bộ nhớ tạm| T2
-    T2 -->|Ghi nhận tóm tắt phiên & chỉ số tài nguyên| T3
-    T2 -->|Khi người điều phối phê duyệt áp dụng| T4
-    T3 -.->|Khôi phục lại dữ liệu phiên trước đó| T2
-    T4 -.->|Cung cấp ngữ cảnh thực tế & quy chuẩn vào| T1
+    T1 -->|Ghi nóng tức thì| T2
+    T1 -->|Lưu bền vững đồng bộ & đánh chỉ mục| T3
+    T3 -.->|Tự động nạp bù khi bộ nhớ đệm nóng hết hạn| T2
+    T2 -->|Khi người điều phối phê duyệt Áp dụng / Đẩy Backlog| T4
+    T4 -.->|Chỉ truy xuất công cụ thực sự cần thiết vào| T1
 ```
 
 ---
 
-## 2. Sơ đồ Hoạt động của Chức năng Trí nhớ Redis (Memory Context Flowchart)
+## 2. Sơ đồ Hoạt động của Cơ chế Trí nhớ Kép, Chỉ mục `#mem-X` & Khóa Phạm vi
 
-Sơ đồ dưới đây minh họa chi tiết cách dữ liệu đề xuất AI được ghi, đọc, cập nhật cục bộ và giải phóng trên Redis thông qua cơ chế bọc đàn hồi (Resilient Wrapper):
+Sơ đồ dưới đây minh họa vòng đời đọc/ghi phiên hội thoại, cơ chế khôi phục khi Redis lạnh (Cold-Redis Fallback), đánh chỉ mục trí nhớ `#mem-X` và thao tác **"Tạo mới"** không phá hủy:
 
 ```mermaid
 flowchart TD
-    StartInput["Hoàn thành phân rã hoặc Người dùng yêu cầu sửa"] --> CheckConfig{"Kiểm tra Cấu hình Bộ nhớ đệm Phân tán"}
+    StartInput["Người dùng gửi yêu cầu (hoặc mở lại phiên cũ từ Lịch sử)"] --> ScopeLock["Xác thực Khóa Phạm vi Chặt chẽ:\nBộ ba (Tổ chức, Dự án, Người dùng)"]
+    ScopeLock --> CheckHot{"Đọc phiên từ Bộ nhớ đệm Nóng theo mã phiên"}
 
-    CheckConfig -- "Chưa bật" --> MemoryFallback["Chuyển hướng lưu vào Bộ nhớ đệm Nội bộ an toàn"]
-    CheckConfig -- "Đã bật" --> CheckCircuit{"Kiểm tra Trạng thái Ngắt mạch Tự động"}
+    CheckHot -- "Có sẵn" --> RecallIndex["Truy xuất Chỉ mục Trí nhớ (#mem-1..#mem-n)\nchỉ lấy mảnh khớp câu hỏi & kế thừa chủ đề lượt trước nếu là câu rút gọn"]
+    CheckHot -- "Hết hạn / Khởi động lại" --> QueryDB["Truy vấn Kho Phiên & Bảng Chỉ mục Trí nhớ\ntrong CSDL đúng bộ ba phạm vi sở hữu"]
+    QueryDB -- "Không đúng chủ sở hữu / Dự án" --> DenyScope["Chặn truy cập (Cô lập hoàn toàn dự án & người dùng)"]
+    QueryDB -- "Khớp phạm vi" --> Rehydrate["Tái nạp phiên lên Bộ nhớ đệm Nóng\n(Cold-Cache Re-hydration)"]
+    Rehydrate --> RecallIndex
 
-    CheckCircuit -- "Mạch Đang Mở (Hệ thống gặp sự cố)" --> MemoryFallback
-    CheckCircuit -- "Mạch Đang Đóng (Hoạt động bình thường)" --> TryDistributed["Ghi dữ liệu vào Bộ nhớ đệm Phân tán\nkèm thời hạn tồn tại an toàn"]
+    RecallIndex --> AgentRun["Agent thực thi chọn lọc (0 công cụ / Chỉ đọc #mem-X / Công cụ mục tiêu)\nvà sinh câu trả lời tập trung"]
+    AgentRun --> IndexNew["Đóng gói kiến thức lượt mới thành mảnh chỉ mục (#mem-k)\nkèm từ khóa, tóm tắt và nội dung chi tiết"]
+    IndexNew --> DualSave["Lưu song song: Cập nhật Bộ nhớ đệm Nóng + Ghi bền vững vào CSDL"]
+    DualSave --> UserNext{"Thao tác tiếp theo của Người điều phối"}
 
-    TryDistributed --> CheckResult{"Giao tiếp thành công?"}
-    CheckResult -- "Thành công" --> ResetFailures["Khởi tạo lại bộ đếm lỗi ngắt mạch\nTrả về mã định danh phiên cho Client"]
-    CheckResult -- "Gián đoạn / Timeout" --> RecordFailure["Ghi nhận lỗi vào bộ ngắt mạch\n(Đạt ngưỡng quy định -> Mở mạch tự động)"]
-    RecordFailure --> MemoryFallback
-
-    MemoryFallback --> ReturnClient["Trả về mã định danh phiên cho Client\n(Đảm bảo trải nghiệm liền mạch không ngắt quãng)"]
-
-    ReturnClient --> UserAction{"Tương tác tiếp theo của Người điều phối"}
-
-    UserAction -- "Hiệu chỉnh trực tiếp thông tin" --> PatchMemory["Gửi dữ liệu cập nhật trực tiếp vào bộ nhớ phiên"]
-    PatchMemory --> ReturnClient
-
-    UserAction -- "Yêu cầu tái tạo riêng một việc" --> RegenTask["Gửi yêu cầu tái tạo đến Động cơ AI\n1. Đọc ngữ cảnh phiên hiện tại\n2. Tái cấu trúc công việc độc lập\n3. Cập nhật dữ liệu mới vào bộ nhớ phiên\n4. Phản hồi công việc mới về giao diện"]
-    RegenTask --> ReturnClient
-
-    UserAction -- "Phê duyệt áp dụng vào Sprint" --> CommitPhase["1. Đọc toàn bộ kế hoạch từ bộ nhớ phiên\n2. Mở giao dịch cơ sở dữ liệu: Ghi nhận danh mục công việc\n3. Dọn dẹp dữ liệu phiên tạm thời\n4. Xác nhận giao dịch thành công"]
-
-    CommitPhase --> Done(["Hoàn tất: Kế hoạch chính thức được ghi nhận"])
+    UserNext -- "Bấm nút Tạo mới" --> BlankUI["Mở khung hội thoại trống trên giao diện\n(KHÔNG xóa phiên cũ trong DB/Cache)"]
+    UserNext -- "Bấm Xóa phiên trong Lịch sử" --> DeleteDB["Kiểm tra quyền sở hữu & Xóa phiên khỏi DB + Cache"]
+    UserNext -- "Áp dụng Sprint hoặc Đẩy Kho Backlog" --> CommitWork["Ghi công việc vào CSDL chính & bảo toàn mạch hội thoại"]
 ```
 
 ---
 
-## 3. Cấu trúc Khóa, Định dạng Lưu trữ & Thời gian Sống (TTL)
+## 3. Bản Thiết Kế Chi Tiết Bộ Nhớ Đệm Phân Tán Redis (Từ Ý Tưởng Đến Triển Khai)
 
-### 3.1. Cấu trúc Khóa Redis (Keyspace Convention)
-Khóa được định danh theo tiền tố cấu hình (`InstanceName = "ProjectMgmt:Ai:"`) kết hợp định danh phiên ngẫu nhiên (Session Guid):
+### 3.1. Redis là gì?
+**Redis (Remote Dictionary Server)** là hệ quản trị cơ sở dữ liệu lưu trữ dữ liệu trực tiếp trên **bộ nhớ chính (RAM)** theo mô hình **Khóa – Giá trị (Key–Value)** với độ trễ đọc/ghi ở mức dưới một mili-giây (`< 1 ms`). Khác với cơ sở dữ liệu quan hệ trên đĩa cứng dùng để lưu trữ giao dịch vĩnh viễn và truy vấn bảng liên kết phức tạp, Redis sinh ra để xử lý dữ liệu nóng tức thời và hỗ trợ sẵn cơ chế **Tự Hủy Theo Thời Gian Sống (TTL – Time To Live)**.
 
-```text
-ProjectMgmt:Ai:staging:{stagingGuid}
-```
-*Ví dụ thực tế:*
-`ProjectMgmt:Ai:staging:e7c4f1a2-8b3d-4e9a-9c12-3456789abcde`
+### 3.2. Công dụng Tổng quát & Tính Ứng dụng Thực tế Trong Dự án
+Trong thiết kế hệ thống doanh nghiệp tích hợp AI, Redis giải quyết triệt để **4 bài toán sống còn** mà cơ sở dữ liệu chính đơn thuần không thể đáp ứng tối ưu:
 
-### 3.2. Cấu trúc Payload JSON Lưu trữ
-Toàn bộ đề xuất phân rã được tuần tự hóa (serialize) thành chuỗi JSON tối ưu, chứa đầy đủ ngữ cảnh nghiệp vụ Scrum:
+| Công dụng Tổng quát của Redis | Ứng dụng Cụ thể Trong Dự án ProjectMgmt | Giá trị Thực tế Mang Lại |
+| :--- | :--- | :--- |
+| **1. Vùng Đệm Nháp (Staging Area)** | Lưu toàn bộ **Bản Đề xuất Kế hoạch Sprint/Backlog**, **Kế hoạch Gỡ/Xóa Công việc** và kết quả **Tác vụ Nhanh Không Qua Chat (AI 1 Phân rã việc con & AI 2 Đề xuất phân công)** ở trạng thái chờ duyệt. | Ngăn AI ghi thẳng dữ liệu chưa kiểm chứng vào bảng công việc chính. Nếu người dùng hủy bỏ hoặc đóng trình duyệt, CSDL chính hoàn toàn sạch sẽ, không phát sinh dữ liệu rác. |
+| **2. Chỉnh Sửa Tức Thời (Low-Latency Mutation)** | Cho phép người điều phối sửa trực tiếp tiêu đề, điểm Story Points, mức ưu tiên, người phụ trách, hoặc yêu cầu AI tinh chỉnh lại 1 công việc / toàn bảng trực tiếp trên vùng đệm nóng. | Phản hồi thao tác chỉnh sửa dưới vài mili-giây, không khóa hàng hay gây tải ghi lặp đi lặp lại lên CSDL quan hệ chính. |
+| **3. Bộ Nhớ Đệm Phiên Đọc Nhanh (Hot Read-Through Cache)** | Lưu nóng trạng thái phiên hội thoại đa lượt, lịch sử bước suy nghĩ, từ khóa chỉ mục `#mem-X` và đặc tả xuất Excel đang hoạt động. | Rút ngắn thời gian nạp ngữ cảnh giữa các lượt trao đổi liên tiếp, giảm truy vấn lặp xuống CSDL chính. |
+| **4. Khóa Trạng Thái & Vòng Đời Tự Dọn (TTL & Idempotency)** | Áp đặt **Thời gian sống (TTL) tiêu chuẩn 2 giờ (7,200 giây)** cho mỗi khóa nháp và cập nhật cờ trạng thái (`chờ duyệt -> đã thực thi / đã hủy`). | Tự động giải phóng bộ nhớ đối với các bản nháp bị bỏ dở, đồng thời chống lỗi bấm đúp hoặc áp dụng trùng lặp nhiều lần trên Tác vụ Nhanh. |
 
-```json
-{
-  "stagingId": "e7c4f1a2-8b3d-4e9a-9c12-3456789abcde",
-  "projectId": 12,
-  "sprintId": 5,
-  "sprintGoal": "Xây dựng lõi xác thực đa yếu tố và đồng bộ dữ liệu thời gian thực cho hệ thống",
-  "suggestedSprintName": "Sprint 5 - Bảo mật & Realtime Engine",
-  "targetVelocity": 32,
-  "totalStoryPoints": 28,
-  "epics": [
-    {
-      "id": "epic-1",
-      "title": "Hệ thống Xác thực Nâng cao & Phân quyền RBAC",
-      "description": "Bao gồm đăng nhập, cấp JWT và phân quyền theo cấp bậc Scrum",
-      "color": "#3B82F6"
-    }
-  ],
-  "tasks": [
-    {
-      "id": "task-1",
-      "epicId": "epic-1",
-      "title": "Thiết kế Middleware kiểm tra quyền theo cấp bậc Scrum",
-      "description": "Ngăn chặn vượt cấp từ Developer/QA lên cấp quản lý",
-      "storyPoints": 3,
-      "estimatedHours": 8,
-      "assignedUserId": "u-dev-01",
-      "assignedUserName": "Lê Văn A (Backend)",
-      "status": "Ready",
-      "tags": ["Security", "Middleware", "RBAC"],
-      "citations": [
-        "Tài liệu Spec Hub: Cam-nang-ky-thuat.md - Mục 4.1",
-        "Ghi chú cuộc họp: Biên bản họp Sprint Planning - Đoạn 2"
-      ],
-      "subtasks": []
-    },
-    {
-      "id": "task-2",
-      "epicId": "epic-1",
-      "title": "Tích hợp giao thức Server-Sent Events cho luồng AI Stream",
-      "description": "Xử lý kết nối streaming một chiều, reconnect và tự động refresh token khi nhận 401",
-      "storyPoints": 5,
-      "estimatedHours": 16,
-      "assignedUserId": "u-dev-02",
-      "assignedUserName": "Nguyễn Thị B (Frontend)",
-      "status": "Ready",
-      "tags": ["SSE", "Realtime", "Auth"],
-      "citations": [
-        "Tài liệu Spec Hub: Kien-truc-realtime.docx - Trang 12"
-      ],
-      "subtasks": [
-        {
-          "id": "subtask-2-1",
-          "title": "Cấu hình Controller phát event-stream trong .NET 8",
-          "role": "Backend",
-          "estimatedHours": 6,
-          "storyPoints": 2,
-          "priority": "High",
-          "status": "To Do",
-          "acceptanceCriteria": [
-            "Controller trả về text/event-stream chuẩn SSE",
-            "Đóng kết nối an toàn khi Client disconnect"
-          ],
-          "documentCitations": [
-            "Tài liệu Spec Hub: Kien-truc-realtime.docx - Trang 12"
-          ]
-        },
-        {
-          "id": "subtask-2-2",
-          "title": "Xây dựng Angular Service bắt lỗi 401 và gọi Refresh Token",
-          "role": "Frontend",
-          "estimatedHours": 6,
-          "storyPoints": 2,
-          "priority": "High",
-          "status": "To Do",
-          "acceptanceCriteria": [
-            "Interceptor bắt lỗi 401 và gọi Refresh Token tự động",
-            "Kết nối stream được mở lại không làm mất phiên"
-          ],
-          "documentCitations": [
-            "Tài liệu Spec Hub: Kien-truc-realtime.docx - Trang 12"
-          ]
-        },
-        {
-          "id": "subtask-2-3",
-          "title": "Viết kiểm thử tự động giả lập mất mạng đột ngột",
-          "role": "QA",
-          "estimatedHours": 4,
-          "storyPoints": 1,
-          "priority": "Medium",
-          "status": "To Do",
-          "acceptanceCriteria": [
-            "Kịch bản kiểm thử giả lập ngắt mạng và tự kết nối lại",
-            "Không phát sinh ngoại lệ chưa được xử lý"
-          ],
-          "documentCitations": [
-            "Tài liệu Spec Hub: Kien-truc-realtime.docx - Trang 12"
-          ]
-        }
-      ]
-    }
-  ],
-  "warnings": [
-    "Tổng Story Points (28 SP) nằm trong ngưỡng an toàn so với vận tốc trung bình (32 SP)."
-  ],
-  "createdAt": "2026-11-11T00:15:30Z",
-  "expiresAt": "2026-11-12T00:15:30Z"
-}
+### 3.3. Sơ Đồ Thiết Kế Vùng Đệm & Lưu Trữ Kép Redis Trong Dự Án
+
+```mermaid
+flowchart TD
+    UI(["Thao tác Người dùng trên Giao diện\n(Hội thoại Sprint / Sửa ô / Tác vụ Nhanh AI 1 & AI 2)"]) --> Gate{"Cổng Xác thực Phạm vi 3 Chiều\n(Tổ chức - Dự án - Người dùng)"}
+
+    Gate -->|"Lấy Ngữ cảnh Phiên"| Router{"Bộ Điều Phối Đệm Đàn Hồi\n(Kiểm tra Trạng thái Bộ Ngắt Mạch)"}
+
+    Router -->|"Mạch Đóng & Cache Nóng Trúng"| Redis[("Bộ Nhớ Đệm Phân Tán Redis\nKhóa Phiên & Tác vụ Nhanh · TTL 2 Giờ")]
+    Router -->|"Mạch Đang Mở hoặc Lỗi Mạng > 2 giây"| Ram[("Bộ Nhớ Dự Phòng RAM Nội Bộ\nĐảm bảo Không Gián đoạn Dịch vụ")]
+
+    Redis -->|"Hết Hạn TTL 2 Giờ (Cache Miss)"| MySQL[("Kho Phiên Bền Vững Trên CSDL Chính\nLưu Dài Hạn Hội thoại & Mảnh #mem-X")]
+    MySQL -->|"Kiểm tra Chủ Sở hữu & Tái Nạp Nóng"| Redis
+
+    Redis -->|"Người dùng Chỉnh Sửa / Tinh Chỉnh"| DualWrite["Cập Nhật Nóng Lên Redis (Gia Hạn TTL 2h)\n+ Lưu Đồng Bộ Kho Phiên Bền Vững"]
+
+    UI -->|"Bấm Áp Dụng Sprint / Đẩy Backlog / Xác Nhận AI 1 & AI 2"| Hitl["Hậu Kiểm Cuối & Ghi Nguyên Tử Vào Bảng Công Việc Chính"]
+    Hitl -->|"Ghi Chính Thức Thành Công"| Clean["Dọn Sạch Danh Sách Nháp / Đánh Dấu Đã Thực Thi Trong Redis\n(Giữ Nguyên Mạch Hội Thoại Tiếp Tục)"]
 ```
 
-### 3.3. Thời gian Sống (TTL) & Chính sách Giải phóng (Eviction Policy)
-- **TTL Mặc định**: `24 giờ` (`TimeSpan.FromHours(24)`).
-- **Lý do thiết kế**: Đủ dài để Scrum Master đóng laptop, trao đổi nội bộ với nhóm và quay lại duyệt vào ngày hôm sau mà không bị mất dữ liệu; đồng thời tự động biến mất sau 24h để giải phóng dung lượng RAM của Redis.
-- **Xóa chủ động (Explicit Invalidation)**: Khi người dùng bấm **"Áp dụng vào Sprint"** hoặc **"Hủy bỏ"**, phương thức `RemoveAsync(key)` được gọi để thu hồi bộ nhớ ngay lập tức.
+### 3.4. Sơ Đồ Luồng Phê Duyệt Con Người Qua Vùng Đệm Redis (Sprint & Tác Vụ Nhanh)
+
+```mermaid
+sequenceDiagram
+    actor User as Người dùng Dự án
+    participant UI as Giao diện Điều phối
+    participant Gate as Cổng Bảo mật & Điều phối
+    participant Cache as Bộ Đệm Redis (Kèm Dự phòng RAM)
+    participant DB as Cơ sở Dữ liệu Chính
+
+    Note over User,DB: Luồng A: Lập Kế Hoạch Sprint / Hội Thoại Đa Lượt
+    User->>UI: Gửi yêu cầu phân tách kế hoạch hoặc chỉnh sửa từng ô
+    UI->>Gate: Truyền yêu cầu kèm Mã Phiên (nếu đang tiếp tục)
+    Gate->>Cache: Tìm bản nháp theo khóa phiên (kiểm tra khớp Bộ ba Phạm vi)
+    alt Hụt Cache (Hết TTL 2 giờ)
+        Gate->>DB: Tra cứu Kho Phiên Bền Vững theo đúng Chủ sở hữu
+        DB-->>Gate: Trả về lịch sử & đề xuất gần nhất
+        Gate->>Cache: Tái nạp nóng vào Redis với TTL mới 2 giờ
+    end
+    Gate->>Cache: Ghi nóng bản đề xuất đã tinh chỉnh (TTL = 2 giờ)
+    Gate->>DB: Lưu kép bền vững lịch sử hội thoại & chỉ mục #mem-X
+    User->>UI: Rà soát, sửa điểm, sau đó bấm Áp dụng hoặc Đẩy Backlog
+    Gate->>Cache: Đọc bản nháp hoàn chỉnh và hậu kiểm quy chuẩn thực tế
+    Gate->>DB: Ghi nguyên tử Sprint / Backlog / Công việc con
+    Gate->>Cache: Xóa danh sách việc nháp để chống áp dụng trùng, giữ nguyên mạch chat
+
+    Note over User,DB: Luồng B: Tác Vụ Nhanh Không Qua Khung Chat (AI 1 & AI 2)
+    User->>UI: Chọn Phân rã việc con (AI 1) hoặc Gợi ý người làm (AI 2)
+    Gate->>Cache: Chỉ lưu tạm kết quả đề xuất ở trạng thái Chờ Xác Nhận (TTL = 2 giờ)
+    Note right of Cache: Tuyệt đối CHƯA tạo việc con hay đổi người làm trong CSDL
+    User->>UI: Tích chọn/sửa việc con hoặc chọn 1 ứng viên từ Top 5 -> Bấm Xác nhận
+    Gate->>Cache: Đọc gói Tác vụ Nhanh & xác minh trạng thái chưa xử lý
+    Gate->>DB: Thực thi tạo việc con hoặc gán nhân sự chính thức
+    Gate->>Cache: Đổi trạng thái khóa thành Đã Thực Thi hoặc Đã Hủy
+```
+
+### 3.5. Quy Trình Thiết Kế & Triển Khai Redis Chi Tiết Qua 6 Bước (Từ Ý Tưởng Đến Vận Hành)
+
+Đây là lộ trình thiết kế chuẩn theo kiến trúc từ bài toán gốc đến hệ thống hoàn chỉnh, giúp dễ dàng xây dựng, mở rộng và kiểm soát rủi ro:
+
+1. **Bước 1 — Hình Thành Ý Tưởng & Phân Định Ranh Giới Lưu Trữ (Bài toán Nháp vs. Thật)**:
+   - *Vấn đề xuất phát*: AI có thể tạo ra 10–30 công việc hoặc thay đổi danh sách phân công chỉ sau một câu lệnh. Nếu ghi thẳng xuống bảng công việc chính khi chưa duyệt, bảng Backlog/Sprint sẽ bị làm bẩn bởi dữ liệu nháp; còn nếu chỉ giữ trong biến cục bộ trên trình duyệt hay RAM một máy chủ đơn lẻ, mọi thay đổi sẽ mất sạch khi tải lại trang hoặc chạy nhiều tiến trình.
+   - *Quyết định thiết kế*: Đặt **Redis** làm lớp **Đệm Trung Gian Phê Duyệt (Human-in-the-Loop Buffer)** nằm giữa Bộ Suy luận AI và Cơ sở Dữ liệu Chính. Toàn bộ dữ liệu nháp sống trên Redis; **chỉ khi con người xác nhận** mới đi qua Cổng Điều phối Ghi để chạm vào CSDL chính.
+
+2. **Bước 2 — Thiết Kế Cấu Trúc Không Gian Khóa (Keyspace & Naming Convention)**:
+   - *Nguyên tắc*: Mọi khóa Redis của phân hệ AI đều bắt buộc dùng **Tiền tố Cách ly Hệ thống** (`ProjectMgmt:Ai:`) ở đầu để không bao giờ đụng độ với các phân hệ khác khi dùng chung cụm Redis.
+   - *Phân chia 2 nhánh khóa tách biệt theo mục đích*:
+
+| Nhánh Luồng Nghiệp Vụ | Quy Ước Tên Khóa Trong Redis | Dữ Liệu Được Lưu Giữ | Vòng Đời & Ý Nghĩa |
+| :--- | :--- | :--- | :--- |
+| **Phiên Hội thoại & Kế hoạch Sprint/Backlog** | `ProjectMgmt:Ai:sprint_ai_{MãĐịnhDanhNgẫuNhiên}` | Bản đề xuất Epics/Tasks/Subtasks, Mục tiêu Sprint, Kế hoạch Gỡ việc chờ xác nhận, Chuỗi hội thoại đa lượt, Nhật ký thao tác, Chỉ mục `#mem-X`, Dấu vết Phạm vi 3 Chiều | **TTL = 2 giờ** (tự làm mới mỗi lượt chat, mỗi lần sửa ô hoặc mỗi lần mở lại phiên cũ từ lịch sử). |
+| **Tác vụ Nhanh Công Việc (AI 1 & AI 2)** | `ProjectMgmt:Ai:ai_quick_{MãĐịnhDanhNgẫuNhiên}` | Danh sách việc con đề xuất kèm vai trò/kỹ năng/giờ ước lượng (AI 1), hoặc Bảng xếp hạng Top 5 ứng viên kèm điểm Kỹ năng/Tải/Giờ rảnh/Lịch sử (AI 2), Cờ trạng thái (`pending`, `executed`, `cancelled`) | **TTL = 2 giờ**. Hoàn toàn không chạm vào CSDL chính cho tới khi người dùng bấm Xác nhận hoặc Hủy trên Khay Tác vụ Nhanh. |
+
+3. **Bước 3 — Thiết Kế Cấu Trúc Gói Dữ Liệu (Payload Schema) & Bảo Mật Phạm Vi**:
+   - Toàn bộ gói trạng thái được đóng gói dạng chuỗi JSON gọn nhẹ (không format thừa khoảng trắng để tiết kiệm RAM trên Redis).
+   - **Quy tắc Chống Lộ Lọt Chéo (Zero-Trust Payload)**: Mỗi gói dữ liệu đặt trên Redis đều nhúng chặt bộ ba định danh sở hữu: **Mã Tổ chức**, **Mã Dự án**, và **Mã Người dùng**. Trước khi cho phép đọc, chỉnh sửa hay xác nhận bất kỳ khóa nào, cổng điều phối luôn đối chiếu bộ ba này với phiên đăng nhập hiện tại để chặn đứng nguy cơ truy cập chéo bằng mã phiên đoán mò.
+   - **Quản lý Vòng đời Sạch sẽ**:
+     - Sau khi áp dụng kế hoạch Sprint hoặc đẩy Backlog thành công, hệ thống **dọn rỗng danh sách công việc đề xuất** trong khóa Redis để tránh áp dụng trùng lặp nhiều lần, nhưng **bảo toàn lịch sử hội thoại** kèm tin nhắn xác nhận để người dùng tiếp tục trò chuyện liền mạch.
+     - Đối với Tác vụ Nhanh, hệ thống chuyển trạng thái sang *Đã Thực Thi* hoặc *Đã Hủy* nhằm từ chối tự động mọi thao tác bấm lại trùng lặp.
+     - Khi người dùng bấm **Xóa phiên** trong mục Lịch sử, hệ thống kiểm tra quyền sở hữu rồi **xóa đồng thời** cả bản ghi CSDL lẫn khóa nóng trên Redis.
+
+4. **Bước 4 — Thiết Kế Cơ Chế Đọc Ưu Tiên & Tái Nạp Cache Lạnh (Read-Through & Cold-Cache Re-hydration)**:
+   - *Tại sao cần lưu kép?* Redis giữ dữ liệu với TTL 2 giờ để tiết kiệm RAM; nếu lưu thuần túy trên Redis, người dùng quay lại vào hôm sau sẽ mất trắng cuộc trò chuyện hôm trước.
+   - *Cách vận dụng kết hợp*:
+     - **Ghi Kép (Dual-Save)**: Kết thúc mỗi lượt hội thoại hoặc chỉnh sửa kế hoạch lớn, hệ thống ghi nóng lên Redis (để lượt tiếp theo phản hồi tức thì) đồng thời ghi bền vững vào hai bảng phiên và mảnh trí nhớ trong CSDL chính.
+     - **Đọc Ưu Tiên Redis (Redis-First Read-Through)**: Khi nhận yêu cầu khôi phục phiên, tinh chỉnh hoặc tiếp tục chat, hệ thống luôn thử đọc từ Redis trước. Nếu trúng (*Cache Hit*) và khớp khóa 3 chiều -> phục vụ ngay lập tức.
+     - **Tự Động Nạp Lại Cache Lạnh (Cold-Cache Re-hydration)**: Nếu Redis không còn khóa đó do đã hết TTL 2 giờ hoặc khởi động lại dịch vụ (*Cache Miss*), hệ thống tự động tra cứu từ Kho Phiên CSDL theo đúng bộ ba sở hữu, dựng lại đầy đủ trạng thái đề xuất lẫn các mảnh trí nhớ `#mem-X`, rồi **nạp nóng ngược trở lại vào Redis với TTL 2 giờ mới** cho những lượt tương tác tiếp theo.
+
+5. **Bước 5 — Thiết Kế Lớp Phòng Thủ Chống Sập (Circuit Breaker & Fallback RAM)**:
+   - *Nguyên tắc thiết kế cốt lõi*: Redis là bộ nhớ đệm tăng tốc — **nếu dịch vụ Redis gặp sự cố mạng hoặc tạm ngưng, hệ thống Trợ Lý AI tuyệt đối không được chết theo hoặc treo 30 giây chờ timeout**.
+   - Áp dụng **Mẫu Thiết kế Bọc Đàn Hồi kết hợp Bộ Ngắt Mạch 3 Trạng Thái (Circuit Breaker)**:
+
+```mermaid
+stateDiagram-v2
+    [*] --> Closed: Khoi tao he thong binh thuong
+    Closed --> Closed: Doc / Ghi Redis thanh cong (Reset dem loi ve 0)
+    Closed --> Open: Loi ket noi hoac Qua thoi gian cho 3 lan lien tiep (Mo mach 60 giay)
+    Open --> Open: Chuyen thang sang RAM noi bo (Khong goi Redis gay do tre)
+    Open --> HalfOpen: Het 60 giay ngat mach (Cho phep 1 luot tham do)
+    HalfOpen --> Closed: Luot tham do Redis thanh cong (Phuc hoi hoan toan)
+    HalfOpen --> Open: Luot tham do tiep tuc loi (Khoa them 60 giay)
+```
+
+   - **Thông số vận hành thực tế**:
+     - Ngưỡng thời gian chờ tối đa mỗi thao tác đọc/ghi đệm: **2,000 – 3,000 mili-giây** (kết nối tối đa 5,000 ms).
+     - Ngưỡng kích hoạt ngắt mạch: **3 lỗi liên tiếp**.
+     - Thời gian cách ly bảo vệ (`Open`): **60 giây** — trong suốt 60 giây này, toàn bộ thao tác lưu nháp, chỉnh sửa và Tác vụ Nhanh tự động chuyển mượt sang **Bộ Nhớ Đệm Dự Phòng Trên RAM Nội Bộ** của ứng dụng, giúp trải nghiệm người dùng hoàn toàn liền mạch không giật lag.
+     - Tự động hồi phục (`Half-Open`): sau 60 giây, hệ thống tự thử 1 yêu cầu sang Redis; nếu thành công sẽ đóng mạch trở lại chế độ phân tán ngay lập tức.
+
+6. **Bước 6 — Quản Trị Kết Nối Đa Luồng, Bảo Mật Cấu Hình & Kiểm Chứng Vận Hành**:
+   - **Kết nối Đa kênh Tập trung (Connection Multiplexing)**: Khởi tạo một bộ ghép kênh kết nối dùng chung xuyên suốt vòng đời ứng dụng (kết hợp khóa đồng bộ an toàn đa luồng khi tạo kết nối lần đầu và tự phục hồi khi rớt mạng), tránh lỗi tạo tràn cổng kết nối TCP khi hàng trăm yêu cầu SSE chạy đồng thời.
+   - **An toàn Bí mật Cấu hình (Zero-Secret-Leakage)**: Toàn bộ thông số máy chủ, cổng, mật khẩu truy cập Redis, chỉ số Database và cờ mã hóa SSL được tách khỏi tệp cấu hình công khai (chỉ để placeholder an toàn trên Git) và nạp từ tệp cấu hình bí mật cục bộ được bảo vệ.
+   - **Kịch bản Kiểm chứng Thiết kế Thực tế (Không Cần Đụng Mã Nguồn)**:
+     1. *Kiểm chứng Cô lập Chưa Commit*: Gửi yêu cầu AI lập kế hoạch Sprint hoặc kích hoạt Phân rã Sub-task (AI 1) -> kiểm tra kho đệm xuất hiện khóa mang tiền tố phiên / tác vụ nhanh với thời gian đếm ngược khoảng `7,200 giây`, trong khi bảng công việc chính hoàn toàn chưa có dòng dữ liệu mới nào.
+     2. *Kiểm chứng Chỉnh Sửa Nóng & Xác Nhận*: Sửa tiêu đề hoặc chọn ứng viên -> quan sát thay đổi tức thì; bấm **Áp dụng** hoặc **Xác nhận** -> kiểm tra bảng công việc chính xuất hiện bản ghi thật, còn khóa đệm đã dọn danh sách nháp hoặc chuyển sang trạng thái đã thực thi.
+     3. *Kiểm chứng Chịu Lỗi (Fault Tolerance)*: Tạm dừng dịch vụ Redis -> thao tác Trợ Lý AI và Tác vụ Nhanh vẫn tạo, sửa, xác nhận thành công nhờ cơ chế Ngắt mạch tự chuyển dự phòng sang RAM trong vòng 60 giây, không sập giao diện.
 
 ---
-
-## 4. Kiến trúc Chống Sập & Khả năng Phục hồi Cao (Resilience & Circuit Breaker)
-
-Dự án áp dụng mẫu thiết kế **Composite Provider kết hợp Circuit Breaker** trong [`ResilientStateStagingService.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Core/Staging/ResilientStateStagingService.cs):
-
-```csharp
-// ProjectMgmt.Core/Staging/ResilientStateStagingService.cs
-public async Task SaveProposalAsync<T>(string sessionId, T proposal, TimeSpan ttl, CancellationToken ct = default)
-{
-    if (!_redisEnabled || _primaryProvider == null)
-    {
-        await _memoryFallback.SaveProposalAsync(sessionId, proposal, ttl, ct).ConfigureAwait(false);
-        return;
-    }
-
-    var json = JsonSerializer.Serialize(proposal, _jsonOptions);
-
-    await _circuitBreaker.ExecuteWithFallbackAsync(
-        primaryAction: async token =>
-        {
-            await _primaryProvider.SetAsync(sessionId, json, ttl, token).ConfigureAwait(false);
-        },
-        fallbackAction: async token =>
-        {
-            await _memoryFallback.SaveProposalAsync(sessionId, proposal, ttl, token).ConfigureAwait(false);
-        },
-        ct: ct,
-        onFallback: (reason, ex) =>
-        {
-            _logger.LogWarning(ex, "[ResilientStaging] {Reason} SessionId={SessionId}", reason, sessionId);
-        }).ConfigureAwait(false);
-}
-```
-
-### Các trạng thái của Circuit Breaker:
-1. **Closed (Bình thường)**: Mọi yêu cầu ghi/đọc đều đi vào Redis.
-2. **Open (Ngắt mạch)**: Nếu Redis gặp lỗi 3 lần liên tiếp (do mạng chậm quá 2000ms hoặc server Redis tắt), mạch tự động mở trong **60 giây**. Trong thời gian này, mọi thao tác chuyển hướng trực tiếp sang RAM (`MemoryStateStagingService`) mà **không hề gửi request đến Redis**, loại bỏ hoàn toàn độ trễ chờ đợi cho người dùng.
-3. **Half-Open (Thử nghiệm hồi phục)**: Sau 60 giây, hệ thống cho phép 1 request đi thử vào Redis. Nếu thành công, mạch đóng lại bình thường; nếu thất bại, mạch tiếp tục mở thêm 60 giây.
-
----
-
-## 5. Hướng dẫn Kiểm tra & Chứng minh Trí nhớ Redis (Verification Guide)
-
-### 5.1. Kiểm tra Dịch vụ Redis Đang Chạy
-Mở PowerShell trên máy tính chủ và thực hiện kiểm tra port kết nối:
-
-```powershell
-# Kiểm tra port 6379 đang lắng nghe
-Test-NetConnection -ComputerName 127.0.0.1 -Port 6379
-# Kết quả: TcpTestSucceeded : True
-
-# Kiểm tra tiến trình redis-server trên Windows Task Manager
-Get-Process -Name *redis*
-```
-
-### 5.2. Kiểm tra Dữ liệu Staging trong Redis CLI
-Khi AI vừa phân rã xong một Sprint trên giao diện, mở terminal Redis CLI để tra cứu dữ liệu thực tế:
-
-```bash
-# 1. Kết nối vào Redis CLI cục bộ
-redis-cli -h 127.0.0.1 -p 6379
-
-# 2. Kiểm tra kết nối
-127.0.0.1:6379> PING
-PONG
-
-# 3. Liệt kê các khóa Staging đang được AI lưu giữ
-127.0.0.1:6379> KEYS ProjectMgmt:Ai:staging:*
-1) "ProjectMgmt:Ai:staging:e7c4f1a2-8b3d-4e9a-9c12-3456789abcde"
-
-# 4. Kiểm tra thời gian tồn tại còn lại (TTL - tính bằng giây)
-127.0.0.1:6379> TTL ProjectMgmt:Ai:staging:e7c4f1a2-8b3d-4e9a-9c12-3456789abcde
-(integer) 86340
-
-# 5. Đọc nội dung JSON đề xuất đang được giữ trong trí nhớ
-127.0.0.1:6379> GET ProjectMgmt:Ai:staging:e7c4f1a2-8b3d-4e9a-9c12-3456789abcde
-"{\"stagingId\":\"e7c4f1a2...\",\"sprintGoal\":\"Xây dựng lõi xác thực...\"}"
-```
-
-### 5.3. Chứng minh Tính Độc lập với Cơ sở Dữ liệu
-1. **Trước khi bấm "Áp dụng vào Sprint"**: Kiểm tra trong MySQL: bảng `Issues` chưa có bất kỳ bản ghi nào mới từ AI. Dữ liệu chỉ tồn tại duy nhất trên Redis (`ProjectMgmt:Ai:staging:*`).
-2. **Sau khi bấm "Áp dụng vào Sprint"**: 
-   - MySQL ghi nhận các Issue mới kèm SprintId tương ứng.
-   - Kiểm tra lại Redis CLI: Khóa `ProjectMgmt:Ai:staging:...` đã bị xóa tự động (`nil`).
 
 ---
 
@@ -303,22 +212,28 @@ PONG
 Bên cạnh bộ nhớ đề xuất tức thời (Staging Session), hệ thống được trang bị hệ thống quản trị phiên làm việc và đo lường tài nguyên AI độc lập thông qua giao diện [`IAiTokenUsageTracker`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Services/Ai/IAiTokenUsageTracker.cs) và lớp triển khai [`AiTokenUsageTracker`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Services/Ai/AiTokenUsageTracker.cs):
 
 ### 6.1. Quản lý Lịch sử Phiên Phân rã Dự án (Project Session Memory)
-- **Cơ chế hoạt động**: Mỗi khi một lượt phân rã Sprint hoàn tất, hệ thống tự động ghi nhận bản tóm tắt phiên [`AiSessionSummary`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Services/Ai/IAiTokenUsageTracker.cs) gồm: `SessionId`, `ProjectId`, `SprintGoal`, `TaskCount`, `TotalStoryPoints`, `Model`, `CreatedByName`, `CreatedAtUtc`.
-- **Khôi phục phiên làm việc cũ (Session History Restore)**:
+- **Cơ chế hoạt động**: Mỗi phiên hội thoại hoàn chỉnh được lưu đồng bộ vào bảng `AiConversationSessions` (gắn chặt `OrganizationId`, `ProjectId`, `UserId`, `Title`, `TurnCount`, `MemoryCount`, `LastIntent`, `UpdatedAtUtc`) và các mảnh trí nhớ đánh chỉ mục `AiConversationMemoryEntries` (`#mem-1`, `#mem-2`, ...). Bản tóm tắt phiên [`AiSessionSummary`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Services/Ai/IAiTokenUsageTracker.cs) trả về đầy đủ số lượt trao đổi và số mảnh trí nhớ đã lập chỉ mục.
+- **Hệ thống Đánh Chỉ Mục Trí Nhớ (`AiIndexedMemoryEngine.cs` & `#mem-X`) & Chống Nhiễm Chéo Ngữ Cảnh**:
+  - Mỗi lượt hội thoại hoặc câu trả lời phân tích quan trọng được tách thành nút trí nhớ có mã định danh (`AnchorKey = "#mem-1"`, `Category`, `Title`, `Keywords`, `Summary`, `DetailContent`). Các lượt xuất Excel còn lưu kèm đặc tả phạm vi riêng (`ExportSpec` trong `AiConversationTurnDto`) để nút tải lại tệp hoặc lệnh nối tiếp đổi tên file (ví dụ *"xuất và đặt tên là tài liệu"*) giữ đúng phạm vi gốc của lượt đó; đồng thời các lượt hỏi đáp tài liệu đính kèm danh sách `DocumentCitations` để hiển thị trực tiếp thẻ mở ngăn kéo xem tài liệu ngay dưới câu trả lời.
+  - Ở các lượt hỏi nối tiếp hoặc khi người dùng hỏi trực tiếp về nội dung các công việc vừa đề xuất trong phiên (`AsksAboutCurrentProposalOrSession`, ví dụ: *"nội dung của các task bạn đề xuất là gì"*), [`AiIndexedMemoryEngine.PlanContextExecution`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Services/Ai/AiIndexedMemoryEngine.cs) kết hợp [`ContainsTrueExportVerb`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Services/Ai/AiSprintDecompositionService.cs) loại bỏ hoàn toàn hiện tượng nhận diện nhầm từ ghép tiếng Việt (*"đề xuất"*, *"truy xuất"*, *"sản xuất"*, *"đột xuất"*) sang xuất Excel, đồng thời kích hoạt chế độ `UseMemoryOnly = true` (0 lệnh gọi MCP thừa) và nạp trọn vẹn mô tả, tiêu chí nghiệm thu, việc con của bản đề xuất hiện hành để trả lời chính xác.
+  - **Cơ chế Chính xác Tuyệt đối Chống Nhiễm Chéo Sprint & Công việc (`ExtractSprintNumbers`, `ExtractNonProposalIssueKeys`, `MentionsSpecificWorkItemLookup`)**: Khi câu hỏi nêu rõ số Sprint (ví dụ *"nội dung sprint 3"*), mã công việc thực tế (`QLDA-1`) hoặc hỏi đích danh công việc/người làm trong dự án (*"phân tích task có tên là ..."*, *"ai là người làm ..."*), `SelectRelevantMemories` **tự động loại trừ** các mảnh trí nhớ gắn với số Sprint/mã việc xung đột (ví dụ `#mem-5` của Sprint 2 không bao giờ tràn sang câu trả lời Sprint 3) trừ khi người dùng chỉ định `#mem-X`, tắt fallback mù `#mem-latest`, và `PlanContextExecution` **bắt buộc** vô hiệu hóa `UseMemoryOnly` để truy xuất trực tiếp dữ liệu thực tế từ `AllSprints`, `Product Backlog`, `TeamTools` và danh mục công việc toàn dự án (`GetProjectWorkItemsDigestAsync`). Đồng thời [`AiSprintDecompositionService.StripLeakedMetaPrefix`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Services/Ai/AiSprintDecompositionService.cs) tự động tước bỏ mọi nhãn định tuyến nội bộ (`[Intent: ...]`) khỏi lịch sử hội thoại và câu trả lời.
+- **Khôi phục & Xóa Phiên Cũ (Session History Restore, Messenger Reverse Pagination & Delete)**:
   - Trên thanh tiêu đề của Modal AI có biểu tượng **Lịch sử phiên (đồng hồ)**.
-  - Khi nhấp vào, dropdown hiển thị danh sách các phiên phân tách gần nhất trong dự án từ API `GET /api/ai/agent/sessions?projectId=...`.
-  - Nhấp vào phiên bất kỳ để khôi phục toàn bộ bản kế hoạch đề xuất từ Staging Cache (`GET /api/ai/agent/proposal/{sessionId}`) mà không cần chạy lại mô hình LLM từ đầu.
+  - Khi nhấp vào, popover hiển thị danh sách các cuộc hội thoại thực sự thuộc đúng **người dùng + dự án + tổ chức hiện tại** từ API `GET /api/ai/agent/sessions?projectId=...` (kèm số lượt trao đổi `TurnCount` và số mảnh trí nhớ `MemoryCount`).
+  - Nhấp vào phiên bất kỳ để nạp cửa sổ 12 lượt hội thoại mới nhất qua `GET /api/ai/agent/proposal/{sessionId}?tailLimit=12` (tự động đọc từ MySQL và nạp bù lên Redis nếu cache đã hết hạn), đồng thời **tự động cuộn tức thì xuống tin nhắn mới nhất** cuối phiên với khối Thinking mặc định ở trạng thái đóng.
+  - Khi người dùng cuộn lên gần đỉnh danh sách (hoặc bấm nút **"Tải thêm tin nhắn cũ hơn"**), giao diện gọi `GET /api/ai/agent/sessions/{sessionId}/messages?projectId=...&beforeIndex=...&limit=12` để tải nối tiếp các lượt cũ hơn theo cơ chế phân trang ngược kiểu Messenger và **bảo toàn chính xác vị trí đang đọc** (scroll anchor preservation); đồng thời xuất hiện nút nổi **"Xuống mới nhất"** khi cuộn xa đáy và chỉ lưu tối đa 12 lượt đuôi vào `localStorage` để chống tràn RAM trình duyệt với các cuộc hội thoại dài hàng trăm lượt.
+  - Bấm biểu tượng thùng rác cạnh từng phiên để gọi `DELETE /api/ai/agent/sessions/{sessionId}?projectId=...` (kiểm tra chặt quyền sở hữu 3 chiều trước khi xóa cả bảng MySQL lẫn khóa Redis tương ứng).
 
 ### 6.2. Đo lường & Giám sát Tiêu thụ Token (Token Consumption Management)
 - **Bộ ghi nhận mức tiêu thụ**: Ghi nhận `AiUsageRecord` theo từng phiên làm việc (Prompt Tokens, Completion Tokens, Latency mili-giây, Model, trạng thái Success/Failed).
 - **Dashboard Quản trị trên Trang Cá nhân (Profile - Tab "Mức tiêu thụ Token AI")**:
   - **4 Thẻ Chỉ số (KPIs)**: Tổng Token tiêu thụ, Tổng cuộc gọi AI, Tỷ lệ hoàn tất thành công, Chi phí ước tính (USD).
-  - **Phân bổ theo Mô hình**: Tỷ lệ phần trăm và số lượng token giữa `Gemini Flash`, `Gemini Pro`, `Gemini Flash-Lite`.
+  - **Phân bổ theo Mô hình**: Tỷ lệ phần trăm và số lượng token giữa `gemini-3.6-flash`, `gemini-3.5-flash`, `gemini-3-flash-preview`.
   - **Bảng Nhật ký Thực thi**: Hiển thị chi tiết 15 lượt gọi gần nhất với thời gian thực thi, số token vào/ra và trạng thái.
 
-### 6.3. Cơ chế Giải phóng Bộ nhớ đệm Cache & Làm mới Tri thức (Staging Cache Invalidation & Session Reset)
-- **Xóa sạch bộ đệm phân tán Redis**: Endpoint `POST /api/ai/agent/clear-cache` giải phóng tức thì các đối tượng đề xuất lưu tạm trong Redis (`ProjectMgmt:Ai:staging:...`), ngăn chặn tình trạng lưu vết kế hoạch cũ khi người dùng chuyển hướng hoặc thay đổi hoàn toàn yêu cầu.
-- **Khởi tạo phiên làm việc tươi mới 100%**: Trên thanh tiêu đề của Modal AI phân rã, nút **"Làm mới & Phiên mới"** cho phép người dùng chủ động xóa bỏ cache cục bộ (`localStorage`), hủy bỏ đề xuất cũ và giải phóng bộ nhớ đệm server chỉ với một thao tác duy nhất.
+### 6.3. Nút "Tạo mới" Không Phá Hủy & Giải Phóng Cache Chọn Lọc
+- **Nút "Tạo mới" (`startNewSession`)**: Trên thanh tiêu đề của Modal **Trợ Lý AI**, nút **"Tạo mới"** chỉ dọn khung soạn thảo và khởi tạo một đoạn hội thoại mới sạch sẽ trên UI mà **không phá hủy hoặc xóa các phiên cũ đã lưu trong DB**.
+- **Xóa phiên cụ thể hoặc Clear-Cache Quản trị**: Endpoint `DELETE /api/ai/agent/sessions/{sessionId}?projectId=...` xóa an toàn từng phiên cũ do chính người dùng sở hữu; trong khi `POST /api/ai/agent/clear-cache` chỉ dùng cho thao tác xóa nóng khóa staging trên Redis khi cần quản trị kỹ thuật.
 
 ---
 
@@ -326,6 +241,9 @@ Bên cạnh bộ nhớ đề xuất tức thời (Staging Session), hệ thống
 
 | Thành phần | Vai trò kỹ thuật | Liên kết mã nguồn |
 | :--- | :--- | :--- |
+| **AiConversationSessionStore** | Kho lưu trữ phiên bền vững trên MySQL, khóa phạm vi `(OrganizationId, ProjectId, UserId)` & re-hydrate Redis | [`AiConversationSessionStore.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Services/Ai/AiConversationSessionStore.cs) |
+| **AiIndexedMemoryEngine** | Động cơ đánh chỉ mục trí nhớ `#mem-1..#mem-n` và lập kế hoạch Selective MCP | [`AiIndexedMemoryEngine.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Services/Ai/AiIndexedMemoryEngine.cs) |
+| **AiConversationSession & MemoryEntry** | Thực thể DB & Migration lưu phiên hội thoại và mảnh trí nhớ đánh chỉ mục | [`AiConversationSession.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Modules.DeliveryIntelligence/Domain/Entities/AiConversationSession.cs) |
 | **StackExchangeRedisStagingProvider** | Adapter kết nối Redis, quản lý connection pool & key operations | [`StackExchangeRedisStagingProvider.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Services/Ai/Adapters/StackExchangeRedisStagingProvider.cs#L8-L115) |
 | **ResilientStateStagingService** | Wrapper chống sập, điều phối Redis và In-Memory fallback | [`ResilientStateStagingService.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Core/Staging/ResilientStateStagingService.cs#L15-L110) |
 | **MemoryStateStagingService** | Bộ nhớ đệm Fallback lưu trên ConcurrentDictionary của RAM | [`MemoryStateStagingService.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Core/Staging/MemoryStateStagingService.cs#L10-L60) |

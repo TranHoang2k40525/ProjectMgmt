@@ -6,7 +6,7 @@
 
 ### 1.1. Hiện tượng Ảo giác trong Mô hình Ngôn ngữ Lớn (LLM)
 Khi yêu cầu một mô hình AI thông thường (Zero-shot Prompting) lập kế hoạch cho một Sprint, AI thường mắc phải các lỗi nghiêm trọng:
-- Tự "bịa" ra các thư viện công nghệ không có trong dự án (ví dụ: dự án dùng Angular và .NET 8, nhưng AI lại sinh task cấu hình React và Django).
+- Tự "bịa" ra các thư viện công nghệ không có trong dự án (ví dụ: dự án dùng Angular và .NET 10, nhưng AI lại sinh task cấu hình React và Django).
 - Đặt tiêu chí nghiệm thu chung chung, không gắn liền với các ràng buộc bảo mật hay quy tắc nghiệp vụ nội bộ của tổ chức.
 - Không biết được tiến độ thực tế: việc nào đã làm ở Sprint trước, việc nào còn dở dang.
 
@@ -96,7 +96,7 @@ sequenceDiagram
     participant Drawer as Ngăn kéo Xem trước Tài liệu
     participant Hub as Trang Quản trị Tài liệu Đặc tả
 
-    User->>UI: Nhấp vào nguồn trích dẫn tài liệu kỹ thuật
+    User->>UI: Nhấp vào nguồn trích dẫn bên trong ngăn kéo chi tiết công việc
     UI->>Drawer: Mở ngăn kéo nội tuyến từ cạnh phải màn hình
     Drawer->>Drawer: Tìm kiếm chính xác tệp tin và dòng đề mục được trích dẫn
     Drawer->>Drawer: Tự động cuộn mượt và đánh dấu nổi bật phân đoạn trích dẫn
@@ -134,7 +134,8 @@ sequenceDiagram
 Khi AI bắt đầu suy luận, giao diện hiển thị danh sách các hành động với biểu tượng `check_circle` xanh lục chuẩn xác và thời gian thực thi (latency ms):
 - `Tìm kiếm tài liệu đặc tả liên quan trong Spec Hub · 7ms`
 - `Đọc phân đoạn tài liệu đặc tả: Cam-nang-ky-thuat.md · 14ms`
-- `Lấy danh sách các User Story đang có trong Backlog · 13ms`
+- `Đọc cấu hình Workflow, Độ ưu tiên, Loại việc và Nhãn đang áp dụng của dự án · 9ms`
+- `Lấy danh sách các User Story và công việc đang có trong Backlog · 13ms`
 - `Truy xuất vận tốc Scrum và các hạng mục dở dang · 37ms`
 - `Phân tích kỹ năng và số giờ khả dụng của thành viên đội Scrum · 25ms`
 
@@ -142,16 +143,18 @@ Khi AI bắt đầu suy luận, giao diện hiển thị danh sách các hành �
 1. Tải lên hoặc tạo một tệp tài liệu đặc tả trong Spec Hub (ví dụ: `Cam-nang-ky-thuat.md` chứa đề mục `Phần II: Xử lý ngữ cảnh AI Engine`).
 2. Gõ yêu cầu phân rã Sprint hoặc phân tích kế hoạch.
 3. Quan sát kết quả đề xuất:
-   - Các task sinh ra có nhãn tài liệu trích dẫn đúng định dạng `Tài liệu Spec Hub: Cam-nang-ky-thuat.md - Phần II`.
-   - Nhấp vào nhãn trích dẫn: Drawer nội tuyến mở ra, hiển thị tiêu đề, vị trí trích dẫn và nội dung đặc tả.
-   - Nhấp vào nút "Mở trang Spec Hub": Trình duyệt mở tab Spec Hub với đầy đủ tham số `?docId=...&docName=...&section=...`. Hệ thống tự động mở tab tài liệu, cuộn mượt đến đề mục `Phần II` và kích hoạt hiệu ứng viền vàng nổi bật.
+   - Danh sách đề xuất bên ngoài giữ giao diện gọn sạch (lược bỏ thẻ trích dẫn xanh trùng lặp trên dòng cha và việc con); khi bấm vào công việc cha hoặc việc con, ngăn kéo chi tiết hiển thị đầy đủ mục **Tài liệu căn cứ & Trích dẫn đặc tả** (việc con tự động thừa hưởng trích dẫn từ cha nếu chưa tách riêng).
+   - Đối với các lượt hỏi đáp / tra cứu tài liệu trong khung chat (`project_qa`, ví dụ *"liệt kê các tài liệu đặc tả"*), mỗi lượt trả lời của Trợ Lý AI cũng tự động đính kèm khối nút **Tài liệu căn cứ & Đặc tả Spec Hub (`DocumentCitations`)** ngay dưới nội dung trả lời (định dạng Markdown sạch sẽ) để người dùng nhấn mở trực tiếp Drawer xem nội dung tài liệu y hệt như khi mở từ chi tiết công việc.
+   - Nhấp vào nhãn trích dẫn: Drawer nội tuyến mở ra, thực thi bộ định vị phân đoạn 4 tầng (`locateBestSectionInContent`) kết hợp chuyển đổi hai chiều số Ả Rập $\leftrightarrow$ số La Mã (`1..15` $\leftrightarrow$ `I..XV`, ví dụ `"Mục 2"` tự động khớp `## 2. Bản đồ Cấu trúc Tài liệu`), so khớp không dấu tiếng Việt và chấm điểm từ khóa ngữ cảnh từ Task/Subtask/Câu hỏi (`resolveCitationContextHint`) để tô sáng chính xác dòng tiêu đề/đoạn trích dẫn và tự động cuộn mượt tới vị trí mục tiêu (kèm thanh ghim `Vị trí trích dẫn` cho phép nhấn nhảy lại tới vị trí bất kỳ lúc nào).
+   - Nhấp vào nút "Mở trang Spec Hub": Trình duyệt mở tab Spec Hub với đầy đủ tham số `?docId=...&docName=...&section=...`. Hệ thống tự động mở tab tài liệu, cuộn mượt đến đề mục tương ứng và kích hoạt hiệu ứng viền vàng nổi bật.
    - Nhấp "Quay lại đoạn chat": Hệ thống quay trở lại giao diện phân rã Sprint nguyên vẹn.
+   - Khi nhấn **Áp dụng vào Sprint** hoặc **Đẩy vào Kho Backlog**, `AiSprintCommitCoordinator` tự động gắn liên kết `SpecStoryLinks`, `AcceptanceCriteria`, `IssueRequiredSkills`, `IssueLabels`, vai trò việc con và lý do AI vào CSDL để ngăn kéo chi tiết trên **Backlog / Board** và trang chi tiết issue hiển thị đồng bộ y hệt (khử trùng lặp liên kết Spec và trích dẫn thô qua `spec-citation.util.ts`).
 
 ### 5.3. Cô lập Tri thức Phạm vi Dự án & Cơ chế Tự suy luận Phi khuôn mẫu (Project Isolation & Organic Reasoning)
 1. **Cô lập Tri thức 100% theo ProjectId**:
    - Tất cả các công cụ MCP Spec Hub (`SearchRelevantSpecsAsync`, `ReadDocumentAsync`, `GetDocumentTree`) đều thực thi xác thực phạm vi dự án `ProjectScopeGuard.Validate(scope, project.OrgId, projectId)` và chỉ truy vấn các bản ghi `ProjectDocuments.Where(d => d.ProjectId == scope.ProjectId)`. Tuyệt đối không đọc hoặc trích xuất tài liệu từ các dự án khác.
-2. **Nạp dữ liệu động từ Database dự án vào Ngữ cảnh LLM**:
-   - Khác với các giải pháp ép khuôn code cứng, hệ thống nạp động danh sách trạng thái quy trình làm việc (`WorkflowStatuses`), các loại công việc (`IssueTypes`), cấp độ ưu tiên (`Priorities`) và danh sách tệp tài liệu thực tế từ cơ sở dữ liệu dự án trực tiếp vào Prompt người dùng (`SprintDecompositionUserPrompt.md`).
+2. **Nạp Cấu hình Thực tế Đang Áp dụng của Dự án vào Ngữ cảnh LLM (`ProjectActiveConfigResolver`)**:
+   - Thay vì dùng giá trị mặc định cố định hoặc lấy trộn lẫn dữ liệu toàn cục, hệ thống gọi công cụ MCP `project_get_active_config` để nạp chính xác cấu hình đang áp dụng của dự án: quy trình `WorkflowStatuses` theo thứ tự cột `BoardColumns` kèm trạng thái khởi tạo (`IsInitial`), trạng thái hoàn tất (`IsDone`) và ma trận chuyển trạng thái `WorkflowTransitions`; bộ mức độ ưu tiên đang áp dụng (`Priorities` riêng của dự án nếu có, không trộn lẫn cấu hình mặc định `ProjectId == null`); phân loại `IssueTypes` (`Story`, `Task`, `Bug`, `Sub-task`, `Epic`) và danh sách nhãn `Labels`. Toàn bộ thông tin này được tiêm trực tiếp vào cả `SprintDecompositionSystemPrompt.md` và `SprintDecompositionUserPrompt.md`.
 3. **Bộ giải mã Resilient JSON Parser**:
    - Hệ thống sử dụng bộ bóc tách JSON linh hoạt, chấp nhận cả mảng chuỗi lẫn mảng đối tượng của việc con (`subtasks`), chuẩn hóa Story Points theo chuỗi Fibonacci và gán thành viên theo hồ sơ kỹ năng thực tế, loại bỏ hoàn toàn việc ép khuôn mẫu hay nhét văn bản thô vào mô tả công việc.
 4. **Cơ chế Dự phòng Không Gián đoạn (Zero-Downtime Fallback)**:
@@ -167,5 +170,9 @@ Khi AI bắt đầu suy luận, giao diện hiển thị danh sách các hành �
 | **SpecHubTools** | Các MCP tool tra cứu tài liệu đặc tả trong Spec Hub | [`SpecHubTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/SpecHubTools.cs#L45-L100) |
 | **ai-decompose-modal.html** | Template giao diện Drawer nội tuyến xem trước tài liệu trích dẫn | [`ai-decompose-modal.html`](file:///c:/Users/hoang/Downloads/ProjectMgmt/frontend/projectmgmt-web/src/app/features/backlog/components/ai-decompose-modal/ai-decompose-modal.html#L380-L450) |
 | **ai-decompose-modal.ts** | Điều khiển mở/đóng drawer xem tài liệu, deep link sang Spec Hub | [`ai-decompose-modal.ts`](file:///c:/Users/hoang/Downloads/ProjectMgmt/frontend/projectmgmt-web/src/app/features/backlog/components/ai-decompose-modal/ai-decompose-modal.ts#L450-L520) |
+| **AiSprintCommitCoordinator** | Lưu bền vững `SpecStoryLinks`, `AcceptanceCriteria`, `IssueLabels`, `IssueRequiredSkills`, vai trò việc con & lý do AI | [`AiSprintCommitCoordinator.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Services/Ai/AiSprintCommitCoordinator.cs) |
+| **WorkItemsController** | Trả về `SpecLinks`, `RequiredSkills`, `DocumentCitations`, `SubtaskRole`, `AiRationale` cho Backlog/Detail UI | [`WorkItemsController.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Controllers/WorkItemsController.cs) |
+| **task-detail-drawer.ts** | Ngăn kéo chi tiết Backlog/Board đầy đủ thông tin công việc cha & việc con đồng bộ với đề xuất AI | [`task-detail-drawer.ts`](file:///c:/Users/hoang/Downloads/ProjectMgmt/frontend/projectmgmt-web/src/app/shared/components/task-detail-drawer/task-detail-drawer.ts) |
+| **spec-citation.util.ts** | Tiện ích tách tên tài liệu & khử trùng lặp liên kết Spec Hub với trích dẫn thô | [`spec-citation.util.ts`](file:///c:/Users/hoang/Downloads/ProjectMgmt/frontend/projectmgmt-web/src/app/core/utils/spec-citation.util.ts) |
 | **spec-hub-page.ts** | Đón nhận queryParams (docId, section) để cuộn đến đúng vị trí | [`spec-hub-page.ts`](file:///c:/Users/hoang/Downloads/ProjectMgmt/frontend/projectmgmt-web/src/app/features/spec-hub/spec-hub-page.ts#L35-L65) |
 

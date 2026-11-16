@@ -22,4 +22,8 @@
     <ProjectReference Include="..\ProjectMgmt.Modules.Planning\Infrastructure\Planning.Infrastructure.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="ProjectMgmt.Tests" />
+  </ItemGroup>
+
 </Project>

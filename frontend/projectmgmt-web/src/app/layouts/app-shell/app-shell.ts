@@ -27,6 +27,7 @@ import { ORG_ROLE_LABELS, OrganizationSummary, RecentItem } from '../../features
 import { WorkspaceContextService } from '../../features/workspace/workspace-context.service';
 import { WorkspaceNavigation } from '../../features/workspace/workspace-navigation';
 import { QuickProfileModalComponent } from '../../shared/components/quick-profile-modal/quick-profile-modal.component';
+import { AiQuickActionTrayComponent } from '../../shared/components/ai-quick-action-tray/ai-quick-action-tray.component';
 
 @Component({
   selector: 'app-shell',
@@ -46,7 +47,8 @@ import { QuickProfileModalComponent } from '../../shared/components/quick-profil
     AvatarModalComponent,
     CreateOrgModalComponent,
     RecentListComponent,
-    QuickProfileModalComponent
+    QuickProfileModalComponent,
+    AiQuickActionTrayComponent
   ],
   templateUrl: './app-shell.html',
   styleUrl: './app-shell.scss'
@@ -134,7 +136,19 @@ export class AppShellComponent {
   });
 
   // Global Interactive UI Signals
+  private wasDesktopViewport = typeof window === 'undefined' ? true : window.innerWidth >= 1280;
   readonly isSidebarCollapsed = signal<boolean>(typeof window !== 'undefined' && window.innerWidth < 1280);
+
+  @HostListener('window:resize')
+  onWindowResize(): void {
+    if (typeof window === 'undefined') return;
+    const isDesktop = window.innerWidth >= 1280;
+    if (isDesktop !== this.wasDesktopViewport) {
+      this.wasDesktopViewport = isDesktop;
+      this.isSidebarCollapsed.set(!isDesktop);
+      this.closeFlyouts();
+    }
+  }
 
   // Computed Expanded State
   readonly isSidebarExpanded = computed(() => !this.isSidebarCollapsed());
@@ -288,11 +302,15 @@ export class AppShellComponent {
 
   readonly canEditProjectTasks = computed(() => {
     if (this.canManageActiveProject()) return true;
+    const perms = this.projectService.currentProjectPermissions();
+    if (perms !== null) {
+      return perms.includes('issue.create') || perms.includes('issue.update');
+    }
     const myId = this.identity.authState().currentUser?.id;
     if (!myId) return false;
     const proj = this.activeProject();
     const myMember = (proj.members || []).find(m => m.userId && m.userId.toLowerCase() === myId.toLowerCase());
-    return myMember ? myMember.role !== 'Viewer' : true;
+    return myMember ? myMember.role !== 'Viewer' : false;
   });
 
   @HostListener('document:keydown', ['$event'])
@@ -475,14 +493,21 @@ export class AppShellComponent {
 
   exportExcel(): void {
     const proj = this.projectService.currentProject();
-    const projectKey = proj.projectKey || 'PROJECT';
+    const projectKey = proj.projectKey || 'ProjectMgmt';
+    const projectName = proj.name || projectKey;
     const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-    const filename = `${projectKey}_WorkItems_Export_${dateStr}.xlsx`;
+    const filename = `${projectKey}_Bao_Cao_Du_An_${dateStr}.xlsx`;
     this.excelService.exportToExcel(
       this.projectService.workItems(),
       filename,
       this.projectService.sprints(),
-      proj.name || projectKey
+      projectName,
+      {
+        scope: 'project_all',
+        projectKey,
+        projectName,
+        projectStatuses: this.projectService.projectStatuses(),
+      }
     );
     this.toastService.success('Xuất Dữ Liệu Excel', `Đã tải xuống bảng Excel: ${filename}`);
   }
