@@ -4,6 +4,8 @@ using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Planning.Application.Prioritization;
+using Planning.Domain.Prioritization;
 using Planning.Infrastructure;
 using ProjectMgmt.Core.Ai;
 using ProjectMgmt.Core.Security;
@@ -54,6 +56,9 @@ public class AiSprintDecompositionService : IAiSprintDecompositionService
     private readonly TeamTools _teamTools;
     private readonly IPromptTemplateService _promptTemplates;
     private readonly ILogger<AiSprintDecompositionService> _logger;
+    private readonly IBwmWeightSolver _bwmSolver;
+    private readonly ITopsisTaskRanker _topsisRanker;
+    private readonly IProjectPrioritizationService? _prioritizationService;
 
     public AiSprintDecompositionService(
         IAiModelClient aiClient,
@@ -65,7 +70,10 @@ public class AiSprintDecompositionService : IAiSprintDecompositionService
         SprintTools sprintTools,
         TeamTools teamTools,
         IPromptTemplateService promptTemplates,
-        ILogger<AiSprintDecompositionService> logger)
+        ILogger<AiSprintDecompositionService> logger,
+        IBwmWeightSolver? bwmSolver = null,
+        ITopsisTaskRanker? topsisRanker = null,
+        IProjectPrioritizationService? prioritizationService = null)
     {
         _aiClient = aiClient;
         _vectorSearch = vectorSearch;
@@ -77,6 +85,9 @@ public class AiSprintDecompositionService : IAiSprintDecompositionService
         _teamTools = teamTools;
         _promptTemplates = promptTemplates;
         _logger = logger;
+        _bwmSolver = bwmSolver ?? new BwmWeightSolver();
+        _topsisRanker = topsisRanker ?? new TopsisTaskRanker(_bwmSolver);
+        _prioritizationService = prioritizationService;
     }
 
     public async Task ExecutePipelineAsync(
@@ -1241,6 +1252,8 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
             EnrichProposalWithTeamMembers(proposal, teamCapacities);
         }
 
+        await ApplyBwmTopsisPrioritizationAsync(proposal, scope.ProjectId, activeConfig, cancellationToken);
+
         await RecordTraceAsync(
             "step",
             "Kiểm chuẩn",
@@ -1369,6 +1382,7 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
             {
                 var updated = ParseAiOutputToProposal(result.Content, proposal.SessionId, proposal.ProjectId, proposal.TargetSprintId, sanitizedFeedback, null, projectDocsList, activeConfig, proposal);
                 EnrichProposalWithTeamMembers(updated, teamCapacities);
+                await ApplyBwmTopsisPrioritizationAsync(updated, proposal.ProjectId, activeConfig, cancellationToken);
                 updated.Intent = "refine_proposal";
                 updated.RecommendedTarget = IsBacklogTargetRequested(sanitizedFeedback) ? "backlog" : proposal.RecommendedTarget;
                 updated.AssistantReply ??= $"Tôi đã cập nhật lại phương án theo yêu cầu \"{sanitizedFeedback}\": hiện có {updated.Tasks.Count} công việc ({updated.TotalStoryPoints} SP).";
@@ -1622,6 +1636,15 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                             var rawPriority = tObj["priority"]?.GetValue<string>() ?? activeConfig?.GetDefaultPriorityName() ?? "High";
                             var rawStatus = tObj["status"]?.GetValue<string>() ?? activeConfig?.InitialStatusName ?? "To Do";
 
+                            decimal? ParseOptionalFib(string key)
+                            {
+                                var node = tObj[key];
+                                if (node == null) return null;
+                                if (node.AsValue().TryGetValue<decimal>(out var dVal) && dVal > 0) return NormalizeFibonacciSp(dVal, maxSp: 13);
+                                if (decimal.TryParse(node.ToString(), out var parsedDec) && parsedDec > 0) return NormalizeFibonacciSp(parsedDec, maxSp: 13);
+                                return null;
+                            }
+
                             var taskDto = new ProposedTaskDto
                             {
                                 Id = !string.IsNullOrWhiteSpace(candidateTaskId) ? candidateTaskId : $"task_{taskIndex:D2}",
@@ -1636,6 +1659,9 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                                 StoryPoints = sp,
                                 EstimatedHours = hours,
                                 RemainingHours = hours,
+                                RawBusinessValue = ParseOptionalFib("rawBusinessValue"),
+                                RawTimeCriticality = ParseOptionalFib("rawTimeCriticality"),
+                                RawRiskReduction = ParseOptionalFib("rawRiskReduction"),
                                 AssigneeName = tObj["assigneeName"]?.GetValue<string>() ?? tObj["assignee"]?.GetValue<string>(),
                                 AiRationale = tObj["aiRationale"]?.GetValue<string>() ?? "Phân rã theo kiến trúc và khả năng hoàn thành trong Sprint."
                             };
@@ -3341,5 +3367,90 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
             @"^(?:\[(?:Intent|Trợ lý)\s*:[^\]]*\]\s*)+",
             string.Empty,
             System.Text.RegularExpressions.RegexOptions.IgnoreCase).Trim();
+    }
+
+    private async Task ApplyBwmTopsisPrioritizationAsync(
+        AiSprintProposalDto proposal,
+        Guid projectId,
+        ProjectActiveConfig? activeConfig,
+        CancellationToken ct)
+    {
+        if (proposal.Tasks == null || proposal.Tasks.Count == 0) return;
+
+        try
+        {
+            BwmWeightsResult weights;
+            if (_prioritizationService != null)
+            {
+                weights = await _prioritizationService.GetEffectiveBwmWeightsAsync(projectId, ct);
+            }
+            else
+            {
+                weights = _bwmSolver.Solve(_bwmSolver.GetDefaultSprintRequest());
+            }
+
+            var hasExplicitAny = proposal.Tasks.Any(t =>
+                t.RawBusinessValue.HasValue || t.RawTimeCriticality.HasValue || t.RawRiskReduction.HasValue);
+
+            var inputs = new List<TopsisTaskInput>(proposal.Tasks.Count);
+            foreach (var t in proposal.Tasks)
+            {
+                bool isUrgent = t.Priority.Equals("Urgent", StringComparison.OrdinalIgnoreCase)
+                    || t.Priority.Equals("Highest", StringComparison.OrdinalIgnoreCase)
+                    || t.Priority.Equals("Critical", StringComparison.OrdinalIgnoreCase);
+                bool isHigh = t.Priority.Equals("High", StringComparison.OrdinalIgnoreCase);
+                bool isLow = t.Priority.Equals("Low", StringComparison.OrdinalIgnoreCase)
+                    || t.Priority.Equals("Lowest", StringComparison.OrdinalIgnoreCase);
+                bool isRollover = t.Tags?.Any(tag => tag.Equals("Rollover", StringComparison.OrdinalIgnoreCase)) == true;
+                bool isBug = t.Type.Equals("Bug", StringComparison.OrdinalIgnoreCase);
+
+                t.RawBusinessValue ??= isUrgent ? 13m : isHigh ? 8m : isLow ? 3m : 5m;
+                t.RawTimeCriticality ??= (isUrgent || isRollover) ? 13m : isHigh ? 8m : isLow ? 2m : 5m;
+                t.RawRiskReduction ??= (isBug || isUrgent) ? 8m : isHigh ? 5m : 3m;
+
+                inputs.Add(new TopsisTaskInput(
+                    TaskId: t.Id,
+                    IssueKey: t.SourceBacklogIssueKey,
+                    Title: t.Title,
+                    BusinessValue: (double)t.RawBusinessValue.Value,
+                    TimeCriticality: (double)t.RawTimeCriticality.Value,
+                    RiskReduction: (double)t.RawRiskReduction.Value,
+                    StoryPoints: (double)Math.Max(0.5m, t.StoryPoints),
+                    CurrentPriority: t.Priority));
+            }
+
+            var ranked = _topsisRanker.Rank(inputs, weights);
+            var byId = ranked.RankedTasks.ToDictionary(r => r.TaskId, StringComparer.OrdinalIgnoreCase);
+
+            foreach (var t in proposal.Tasks)
+            {
+                if (!byId.TryGetValue(t.Id, out var r)) continue;
+                t.TopsisPriorityScore = r.TopsisScore;
+                t.TopsisRank = r.Rank;
+
+                bool isRolloverBug = t.Type.Equals("Bug", StringComparison.OrdinalIgnoreCase)
+                    && (t.Tags?.Any(tag => tag.Equals("Rollover", StringComparison.OrdinalIgnoreCase)) ?? false);
+                if (hasExplicitAny && !isRolloverBug)
+                {
+                    t.Priority = activeConfig != null
+                        ? activeConfig.ResolvePriorityName(r.MappedPriorityLabel)
+                        : r.MappedPriorityLabel;
+                }
+            }
+
+            if (hasExplicitAny && proposal.Tasks.Count > 1)
+            {
+                proposal.Tasks = proposal.Tasks
+                    .OrderBy(t => t.TopsisRank ?? int.MaxValue)
+                    .ToList();
+            }
+
+            proposal.AppliedBwmWeights = new Dictionary<string, double>(weights.Weights, StringComparer.OrdinalIgnoreCase);
+            proposal.BwmConsistencyRatio = weights.InputConsistencyRatio;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "[AiSprintDecomposition] Không thể áp dụng xếp hạng BWM+TOPSIS cho đề xuất");
+        }
     }
 }
