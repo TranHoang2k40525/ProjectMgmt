@@ -389,6 +389,9 @@ builder.Services.AddScoped<IMcpToolRegistry, McpToolRegistry>();
 // --- Document Text Extractor & Sprint Decomposition Pipeline (Milestone M2 & M3) ---
 builder.Services.AddSingleton<IAiTokenUsageTracker, AiTokenUsageTracker>();
 builder.Services.AddSingleton<IPromptTemplateService, PromptTemplateService>();
+builder.Services.AddSingleton<Planning.Application.Prioritization.IBwmWeightSolver, Planning.Application.Prioritization.BwmWeightSolver>();
+builder.Services.AddSingleton<Planning.Application.Prioritization.ITopsisTaskRanker, Planning.Application.Prioritization.TopsisTaskRanker>();
+builder.Services.AddScoped<IProjectPrioritizationService, ProjectPrioritizationService>();
 builder.Services.AddScoped<IAiDocumentTextExtractor, AiDocumentTextExtractor>();
 builder.Services.AddScoped<IAiConversationSessionStore, AiConversationSessionStore>();
 builder.Services.AddScoped<IAiSprintDecompositionService, AiSprintDecompositionService>();
