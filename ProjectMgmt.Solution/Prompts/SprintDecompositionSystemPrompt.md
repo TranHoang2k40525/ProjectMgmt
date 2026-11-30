@@ -84,6 +84,9 @@ BỘ QUY TẮC BẮT BUỘC (SCRUM MASTER AGENT RULES):
       "status": "{{PROJECT_INITIAL_STATUS}}",
       "storyPoints": 5,
       "estimatedHours": 14,
+      "rawBusinessValue": 8,
+      "rawTimeCriticality": 5,
+      "rawRiskReduction": 5,
       "assigneeName": "Họ và tên thành viên phù hợp từ danh sách",
       "tags": ["Tên nhãn phù hợp từ {{PROJECT_LABELS}} hoặc kỹ thuật"],
       "acceptanceCriteria": [

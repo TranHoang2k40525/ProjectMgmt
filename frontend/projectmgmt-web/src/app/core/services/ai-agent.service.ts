@@ -36,6 +36,11 @@ export interface ProposedTaskDto {
   storyPoints: number;
   estimatedHours: number;
   remainingHours: number;
+  rawBusinessValue?: number | null;
+  rawTimeCriticality?: number | null;
+  rawRiskReduction?: number | null;
+  topsisPriorityScore?: number | null;
+  topsisRank?: number | null;
   assigneeUserId?: string | null;
   assigneeName?: string | null;
   tags?: string[];
@@ -277,6 +282,8 @@ export interface AiSprintProposalDto {
   appliedPriorities?: string[];
   appliedIssueTypes?: string[];
   appliedLabels?: string[];
+  appliedBwmWeights?: Record<string, number> | null;
+  bwmConsistencyRatio?: number | null;
   tasks: ProposedTaskDto[];
   createdAtUtc?: string;
   intent?: AiConversationIntent | string | null;

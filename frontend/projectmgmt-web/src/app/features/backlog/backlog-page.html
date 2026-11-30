@@ -32,6 +32,7 @@
 
       <div class="toolbar-actions" aria-label="Thao tác Backlog">
         <button type="button" class="button button-secondary" (click)="exportExcel()"><span class="material-symbols-outlined" aria-hidden="true">download</span><span>Xuất Excel</span></button>
+        <button type="button" class="button button-secondary" data-testid="btn-bwm-topsis-ranking" (click)="openPriorityRankingModal()" title="Xếp hạng ưu tiên BWM + TOPSIS"><span class="material-symbols-outlined text-primary" aria-hidden="true">balance</span><span>Xếp hạng TOPSIS</span></button>
         @if (canUseAiAssistant()) {
           <button type="button" class="button button-secondary" data-testid="btn-ai-decompose" (click)="openAiDecomposeModal()"><span class="material-symbols-outlined text-primary" aria-hidden="true">support_agent</span><span>Trợ Lý AI</span></button>
         }
@@ -1066,6 +1067,17 @@
     (applied)="onAiProposalApplied()"
     (dataChanged)="onAiDataChanged()"
   ></app-ai-decompose-modal>
+}
+
+@if (showPriorityRankingModal()) {
+  <app-priority-ranking-modal
+    [projectId]="projectService.currentProject().id"
+    [sprints]="sprints()"
+    [canManageConfig]="canRankBacklog() || canManageSprints()"
+    [canApplyRanking]="canRankBacklog() && canEditIssue()"
+    (closeModal)="showPriorityRankingModal.set(false)"
+    (rankingApplied)="onPriorityRankingApplied()"
+  ></app-priority-ranking-modal>
 }
 
 

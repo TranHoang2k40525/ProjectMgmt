@@ -17,7 +17,7 @@ Tài liệu được thiết kế theo tiêu chí **"Đọc một lần - Nắm 
 
 ## 2. Bản đồ Cấu trúc Tài liệu (Documentation Index)
 
-Bộ tài liệu được tổ chức thành 7 chuyên đề chuyên sâu, liền mạch và có liên kết chéo:
+Bộ tài liệu được tổ chức thành 7 chuyên đề chuyên sâu + 1 phần tổng quan điều hướng, liền mạch và có liên kết chéo:
 
 ```mermaid
 flowchart TD
@@ -27,6 +27,7 @@ flowchart TD
     Index --> D4["Chuyên đề 4: Tạo sinh Tăng cường Truy xuất (RAG) & Kho Đặc tả"]
     Index --> D5["Chuyên đề 5: Kiến trúc Giao thức Mở rộng & Danh mục Công cụ"]
     Index --> D6["Chuyên đề 6: Cẩm nang Tra cứu & Trả lời Phản biện Chuyên sâu"]
+    Index --> D7["Chuyên đề 7: Xếp hạng Ưu tiên Đa tiêu chí"]
 ```
 
 ### Danh mục các chuyên đề chi tiết:
@@ -63,11 +64,17 @@ flowchart TD
    - Danh mục đầy đủ 8 công cụ (`spec_hub_list_documents`, `spec_hub_read_document`, `spec_hub_search`, `project_get_active_config`, `backlog_get_stories`, `sprint_get_history_and_velocity`, `team_get_dev_capacities`, `ai_sprint_plan_propose`).
    - Cấu hình kết nối cho Claude Desktop, Cursor, Roo Code, Gemini CLI.
 
-6. [**Chuyên đề 6: Cẩm nang Tra cứu & Trả lời Phản biện (Q&A Master Guide)**](file:///c:/Users/hoang/Downloads/ProjectMgmt/docs/ai/06-huong-dan-tra-cuu-chung-minh-phan-bien.md)
+6. [**Chuyên đề 6: Cẩm nang Tra cứu & Trả lời Phản biện (Q&A Master Guide)**](./06-huong-dan-tra-cuu-chung-minh-phan-bien.md)
    - "Cái này là gì? Làm thế nào? Nằm ở file nào?"
    - "Phiên hội thoại được lưu trữ ở đâu? Cách khôi phục khi Redis lạnh và cách khóa phạm vi Dự án - Tổ chức - Người dùng?"
    - "Tại sao Trợ Lý AI không gọi MCP tràn lan và dùng chỉ mục `#mem-X` thế nào?"
    - "Làm thế nào chứng minh hệ thống đang gọi AI thật 100% & Redis + MySQL hoạt động đồng bộ?"
+
+7. [**Chuyên đề 7: Bài toán Xếp hạng Ưu tiên Đa tiêu chí (BWM + TOPSIS)**](./07-xep-hang-uu-tien-bwm-topsis.md)
+   - Mô hình Ra quyết định Đa tiêu chí (MCDM) cho 4 tiêu chí Scrum chuẩn (`BusinessValue`, `TimeCriticality`, `RiskReduction`, `StoryPoints`).
+   - Bộ giải quy hoạch tuyến tính BWM (Two-Phase Simplex theo quy tắc Bland) + kiểm định tính nhất quán $CR^I \le 0.10$.
+   - Thuật toán xếp hạng khoảng cách hình học 6 bước TOPSIS, kiểm chứng ổn định Kendall's $\tau$ trước nhiễu Story Points so với WSJF & đối chứng bài giải tay.
+   - Lưu trữ bền vững `ProjectBwmConfig` / `IssuePriorityCriteria`, API RBAC và tích hợp tự động vào đường ống đề xuất Sprint của Trợ Lý AI.
 
 ---
 
@@ -107,4 +114,7 @@ flowchart TD
 | **spec-hub-page.ts** | Giao diện Spec Hub hỗ trợ mở đúng vị trí phân đoạn trích dẫn | [`spec-hub-page.ts`](file:///c:/Users/hoang/Downloads/ProjectMgmt/frontend/projectmgmt-web/src/app/features/spec-hub/spec-hub-page.ts) |
 | **task-detail-drawer.ts** | Ngăn kéo chi tiết Backlog/Board hiển thị & chỉnh sửa đầy đủ các trường AI cho cả việc cha lẫn việc con | [`task-detail-drawer.ts`](file:///c:/Users/hoang/Downloads/ProjectMgmt/frontend/projectmgmt-web/src/app/shared/components/task-detail-drawer/task-detail-drawer.ts) |
 | **spec-citation.util.ts** | Chuẩn hóa tên tài liệu & khử trùng lặp liên kết Spec Hub với trích dẫn thô | [`spec-citation.util.ts`](file:///c:/Users/hoang/Downloads/ProjectMgmt/frontend/projectmgmt-web/src/app/core/utils/spec-citation.util.ts) |
+| **BwmWeightSolver & TopsisTaskRanker** | Động cơ MCDM: giải LP trọng số BWM (`CR^I`) & xếp hạng khoảng cách Euclid 6 bước TOPSIS + kiểm chứng Kendall's $\tau$ | [`BwmWeightSolver.cs`](../../ProjectMgmt.Modules.Planning/Application/Prioritization/BwmWeightSolver.cs) |
+| **PrioritizationController & Service** | REST API & lưu trữ `ProjectBwmConfig` / `IssuePriorityCriteria` trong MySQL kèm kiểm soát RBAC | [`PrioritizationController.cs`](../../ProjectMgmt.Solution/Controllers/PrioritizationController.cs) |
+| **PrioritizationService & Modal UI** | Giao diện cấu hình slider BWM, đồng hồ $CR^I$, bảng TOPSIS & bảng giải tay $R/V/A^+/A^-$ | [`priority-ranking-modal.ts`](../../frontend/projectmgmt-web/src/app/features/backlog/components/priority-ranking-modal/priority-ranking-modal.ts) |
 
