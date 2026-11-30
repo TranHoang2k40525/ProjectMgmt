@@ -595,6 +595,13 @@
                     <span class="material-symbols-outlined" aria-hidden="true">schedule</span>
                     <strong>{{ totalCalculatedHours() }}</strong>h
                   </span>
+                  @if (prop.bwmConsistencyRatio !== undefined && prop.bwmConsistencyRatio !== null) {
+                  <span class="metric-pill"
+                    [title]="'Tỉ số nhất quán BWM (CR^I): ' + (prop.bwmConsistencyRatio | number:'1.4-4')">
+                    <span class="material-symbols-outlined" aria-hidden="true">balance</span>
+                    BWM CR <strong>{{ prop.bwmConsistencyRatio | number:'1.3-3' }}</strong>
+                  </span>
+                  }
 
                   <button type="button" class="btn-toggle-goal-info" (click)="isSprintGoalInfoExpanded.update(v => !v)"
                     title="Ẩn/Hiện thông tin phân tích Sprint (Lập luận, Chủ đề, Trích dẫn)">
@@ -817,13 +824,19 @@
                 </div>
 
                 <!-- Priority Pill -->
-                <div class="cell-priority" (click)="cyclePriority(task, $event)">
+                <div class="cell-priority flex flex-col items-start gap-0.5" (click)="cyclePriority(task, $event)">
                   <span class="priority-badge"
                     [class.prio-high]="['high', 'highest', 'urgent', 'blocker', 'critical'].includes((task.priority || '').toLowerCase())"
                     [class.prio-low]="['low', 'lowest', 'minor'].includes((task.priority || '').toLowerCase())"
                     title="Nhấn để đổi độ ưu tiên">
                     {{ task.priority || defaultPriorityName() }}
                   </span>
+                  @if (task.topsisRank && task.topsisPriorityScore !== undefined && task.topsisPriorityScore !== null) {
+                  <span class="inline-flex items-center px-1.5 py-0 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-mono font-semibold leading-tight"
+                    [title]="'Xếp hạng TOPSIS #' + task.topsisRank + ' | Chỉ số P_i = ' + (task.topsisPriorityScore | number:'1.4-4')">
+                    #{{ task.topsisRank }} · {{ task.topsisPriorityScore | number:'1.2-2' }}
+                  </span>
+                  }
                 </div>
 
                 <!-- Story Points -->
