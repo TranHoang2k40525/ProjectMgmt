@@ -14,6 +14,7 @@
 5. [Phần V: Cơ chế RAG, Spec Hub Grounding & Điều hướng Phân đoạn Chuyên sâu](#phan-v-co-che-rag-spec-hub-grounding-va-dieu-huong-phan-doan-chuyen-sau)
 6. [Phần VI: Kiến trúc Giao thức MCP (Model Context Protocol) & Bộ Công cụ Hệ thống](#phan-vi-kien-truc-giao-thuc-mcp-model-context-protocol-va-bo-cong-cu-he-thong)
 7. [Phần VII: Cẩm nang Tra cứu & Bộ câu hỏi Trả lời Phản biện Bảo vệ Chuyên sâu](#phan-vii-cam-nang-tra-cuu-va-bo-cau-hoi-tra-loi-phan-bien-bao-ve-chuyen-sau)
+8. [Phần VIII: Chuyên đề 7 - Bài toán Xếp hạng Ưu tiên Đa tiêu chí (BWM + TOPSIS)](#phan-viii-chuyen-de-7-bai-toan-xep-hang-uu-tien-da-tieu-chi-bwm-topsis)
 
 ---
 
@@ -41,7 +42,7 @@ Tài liệu được thiết kế theo tiêu chí **"Đọc một lần - Nắm 
 
 ## 2. Bản đồ Cấu trúc Tài liệu (Documentation Index)
 
-Bộ tài liệu được tổ chức thành 7 chuyên đề chuyên sâu, liền mạch và có liên kết chéo:
+Bộ tài liệu được tổ chức thành 7 chuyên đề chuyên sâu + 1 phần tổng quan điều hướng, liền mạch và có liên kết chéo:
 
 ```mermaid
 flowchart TD
@@ -51,6 +52,7 @@ flowchart TD
     Index --> D4["Chuyên đề 4: Tạo sinh Tăng cường Truy xuất (RAG) & Kho Đặc tả"]
     Index --> D5["Chuyên đề 5: Kiến trúc Giao thức Mở rộng & Danh mục Công cụ"]
     Index --> D6["Chuyên đề 6: Cẩm nang Tra cứu & Trả lời Phản biện Chuyên sâu"]
+    Index --> D7["Chuyên đề 7: Xếp hạng Ưu tiên Đa tiêu chí"]
 ```
 
 ### Danh mục các chuyên đề chi tiết:
@@ -93,6 +95,11 @@ flowchart TD
    - "Tại sao Trợ Lý AI không gọi MCP tràn lan và dùng chỉ mục `#mem-X` thế nào?"
    - "Làm thế nào chứng minh hệ thống đang gọi AI thật 100% & Redis + MySQL hoạt động đồng bộ?"
 
+7. [**Chuyên đề 7: Bài toán Xếp hạng Ưu tiên Đa tiêu chí (BWM + TOPSIS)**](./07-xep-hang-uu-tien-bwm-topsis.md)
+   - Mô hình Ra quyết định Đa tiêu chí (MCDM) giải trọng số BWM bằng Two-Phase Simplex (`CR^I <= 0.10`) và xếp hạng khoảng cách hình học 6 bước TOPSIS cho 4 tiêu chí Scrum chuẩn (`BusinessValue`, `TimeCriticality`, `RiskReduction`, `StoryPoints`).
+   - Chứng minh ổn định thứ hạng trước nhiễu ước lượng Story Points (Kendall's $\tau = 1.0$) so với Baseline WSJF và đối chứng bài giải tay.
+   - Tích hợp tự động vào đường ống đề xuất Sprint của Trợ Lý AI và giao diện Bảng Xếp hạng TOPSIS trên Backlog.
+
 ---
 
 ## 3. Bảng Tra cứu Nhanh Thành phần Mã nguồn (Quick Code Locator)
@@ -126,6 +133,9 @@ flowchart TD
 | **spec-hub-page.ts** | Giao diện Spec Hub hỗ trợ mở đúng vị trí phân đoạn trích dẫn | [`spec-hub-page.ts`](file:///c:/Users/hoang/Downloads/ProjectMgmt/frontend/projectmgmt-web/src/app/features/spec-hub/spec-hub-page.ts) |
 | **task-detail-drawer.ts** | Ngăn kéo chi tiết Backlog/Board hiển thị & chỉnh sửa đầy đủ các trường AI cho cả việc cha lẫn việc con | [`task-detail-drawer.ts`](file:///c:/Users/hoang/Downloads/ProjectMgmt/frontend/projectmgmt-web/src/app/shared/components/task-detail-drawer/task-detail-drawer.ts) |
 | **spec-citation.util.ts** | Chuẩn hóa tên tài liệu & khử trùng lặp liên kết Spec Hub với trích dẫn thô | [`spec-citation.util.ts`](file:///c:/Users/hoang/Downloads/ProjectMgmt/frontend/projectmgmt-web/src/app/core/utils/spec-citation.util.ts) |
+| **BwmWeightSolver & TopsisTaskRanker** | Động cơ MCDM: giải LP trọng số BWM (`CR^I`) & xếp hạng khoảng cách Euclid 6 bước TOPSIS + kiểm chứng Kendall's $\tau$ | [`BwmWeightSolver.cs`](../../ProjectMgmt.Modules.Planning/Application/Prioritization/BwmWeightSolver.cs) |
+| **ProjectPrioritizationService** | Lưu trữ `ProjectBwmConfig` & `IssuePriorityCriteria` trong MySQL, xếp hạng theo scope & áp dụng vào Backlog | [`ProjectPrioritizationService.cs`](../../ProjectMgmt.Solution/Services/Ai/ProjectPrioritizationService.cs) |
+| **PrioritizationController & UI Modal** | API REST RBAC & giao diện cấu hình slider BWM, đồng hồ $CR^I$, bảng TOPSIS + chi tiết giải tay | [`PrioritizationController.cs`](../../ProjectMgmt.Solution/Controllers/PrioritizationController.cs) |
 
 
 
@@ -1887,6 +1897,55 @@ Tài liệu này tổng hợp toàn bộ câu hỏi và câu trả lời chuẩn
 
 ---
 
+# Phần VIII: CHUYÊN ĐỀ 7: BÀI TOÁN XẾP HẠNG ƯU TIÊN ĐA TIÊU CHÍ (BWM + TOPSIS)
+
+---
+
+## 1. Bối cảnh & Kiến trúc Ra quyết định Đa tiêu chí (MCDM)
+
+Trong Scrum Agile, việc xếp hạng Product Backlog và đề xuất Sprint Plan thường đối mặt với xung đột giữa **Giá trị kinh doanh / Cấp bách / Giảm rủi ro** (cần ưu tiên) và **Công sức thực thi Story Points** (muốn tối thiểu hóa). Thay vì đánh giá cảm tính hoặc chỉ dùng tỷ số WSJF tuyến tính dễ gây đảo lộn thứ hạng (`rank reversal`) khi Story Points nhiễu nhẹ, hệ thống áp dụng bộ đôi thuật toán chuẩn hóa quốc tế:
+1. **BWM (Best-Worst Method — Jafar Rezaei, 2015)**: Tính bộ trọng số tối ưu $\mathbf{w}^* = (w_1, w_2, w_3, w_4)$ cho 4 tiêu chí Scrum (`BusinessValue`, `TimeCriticality`, `RiskReduction`, `StoryPoints`) chỉ với $2n - 3 = 5$ cặp so sánh có ý nghĩa trên thang Saaty $1..9$ và kiểm định độ nhất quán qua chỉ số $CR^I \le 0.10$.
+2. **TOPSIS (Hwang & Yoon, 1981)**: Chuẩn hóa vector, nhân trọng số BWM, xác định hai cực lý tưởng $A^+, A^-$ và xếp hạng theo độ gần tương đối $P_i = \frac{S_i^-}{S_i^+ + S_i^-} \in [0, 1]$.
+
+```mermaid
+flowchart TD
+    PO["Product Owner / Scrum Master\n(Chọn Tiêu chí Tốt nhất & Kém nhất)"] --> BWM_IN["Thiết lập Cặp So Sánh BWM\n(Thang Saaty 1..9)"]
+    BWM_IN --> LP_SOLVER["Bộ Giải Quy Hoạch Tuyến Tính BWM\n(Tối ưu Trọng số & Tỉ số Nhất quán)"]
+    LP_SOLVER --> CFG_STORE["Kho Lưu Trữ Cấu Hình Dự Án\n(Trọng số BWM & Chỉ số Tiêu chí Công việc)"]
+
+    TASK_SRC["Danh Sách Công Việc Mục Tiêu\n(Product Backlog, Sprint hoặc Đề xuất AI)"] --> MATRIX["Xây Dựng Ma Trận Quyết Định\n(4 Tiêu Chí Cốt Lõi)"]
+    CFG_STORE --> MATRIX
+    MATRIX --> NORM["Chuẩn Hóa Vector & Nhân Trọng Số BWM"]
+    NORM --> IDEAL["Xác Định Cực Lý Tưởng Tốt & Lý Tưởng Xấu"]
+    IDEAL --> DIST["Tính Khoảng Cách Euclid & Điểm Tương Đồng TOPSIS"]
+    DIST --> STAB["Kiểm Chứng Độ Ổn Định Thứ Hạng & So Sánh Baseline"]
+    STAB --> RESULT["Bảng Xếp Hạng Minh Bạch & Ánh Xạ Mức Ưu Tiên"]
+
+    AI_PIPE["Đường Ống Trợ Lý AI Phân Rã Sprint"] --> MATRIX
+    AI_PIPE --> CFG_STORE
+```
+
+---
+
+## 2. Công thức Toán học & Bộ Kiểm chứng Chuẩn Giải Tay
+
+- **Mô hình BWM tuyến tính** ($n+1$ biến $(w_1,\dots,w_n,\xi^L)$, $4n-3$ ràng buộc) giải bằng **Two-Phase Simplex (quy tắc Bland)**:
+  $$\min \xi^L \quad \text{s.t.} \quad |w_B - a_{Bj}w_j| \le \xi^L,\;\; |w_j - a_{jW}w_W| \le \xi^L,\;\; \sum w_j = 1,\;\; w_j \ge 0$$
+- **Bộ chuẩn mặc định giải tay** ($B = \text{BusinessValue}, W = \text{StoryPoints}, A_B = (1, 2, 3, 6), A_W = (6, 4, 2, 1)$):
+  - $\xi^* = 0.0375$, $CR^I = \frac{2}{30} \approx 0.0667 \le 0.10$, $\mathbf{w}^* = (0.4875, 0.2625, 0.1750, 0.0750)$.
+  - Với 4 công việc chuẩn (`T1`: 8/8/5/3, `T2`: 13/5/8/8, `T3`: 5/3/2/2, `T4`: 3/2/3/5), TOPSIS cho thứ tự chính xác `T2 (#1, P=0.7836, Highest) > T1 (#2, P=0.5873, High) > T3 (#3, P=0.2134, Low) > T4 (#4, P=0.0750, Low)`.
+  - Khi Story Points của `T1` bị ước lượng lệch từ `3` lên `5` (+1 bậc Fibonacci), **TOPSIS giữ nguyên thứ hạng $\tau = 1.0000$**, trong khi WSJF bị đảo hạng ($\tau \approx 0.6667$).
+
+---
+
+## 3. Tích hợp End-to-End vào Trợ Lý AI, Backlog & Bảo mật RBAC
+
+- **Tích hợp AI Agent**: Prompt phân rã Sprint yêu cầu sinh `rawBusinessValue`, `rawTimeCriticality`, `rawRiskReduction` theo thang Fibonacci; dịch vụ phân rã tự động nạp trọng số BWM dự án, chấm điểm TOPSIS, sắp xếp thứ tự đề xuất và hiển thị `BWM CR` cùng `#rank · P_i` trong Bảng đề xuất AI.
+- **Lưu trữ & Áp dụng DB có kiểm soát RBAC**: Hai bảng `ProjectBwmConfig` và `IssuePriorityCriteria` trong MySQL lưu bền vững cấu hình và tiêu chí từng issue; `PUT /api/projects/{id}/prioritization/config` yêu cầu `backlog.rank || project.settings.manage || sprint.create`; `POST /api/projects/{id}/prioritization/apply` bắt buộc `backlog.rank && issue.update` và cập nhật cả `PriorityId` lẫn thứ tự kéo-thả `Position` (`1000m` step).
+- **Giao diện Xếp hạng TOPSIS trên Backlog**: Cung cấp bộ 3 tab **Bảng Xếp hạng & Độ ổn định TOPSIS**, **Cấu hình trọng số BWM (slider + đồng hồ $CR^I$)**, **Nút Nạp mẫu Giải tay đối chứng** và bảng **Chi tiết giải tay ($||C_j||, r_{ij}, v_{ij}, A^+, A^-$)**.
+
+---
+
 ## 9. Bảng Tổng Hợp Tham Chiếu Mã Nguồn Toàn Bộ Module AI
 
 | Nhóm Nghiệp Vụ | Tên Lớp / Tệp Mã Nguồn | Đường Dẫn Mã Nguồn Cụ Thể |
@@ -1932,3 +1991,8 @@ Tài liệu này tổng hợp toàn bộ câu hỏi và câu trả lời chuẩn
 | **Deep Link Spec Hub** | `SpecHubPageComponent` | [`spec-hub-page.ts`](file:///c:/Users/hoang/Downloads/ProjectMgmt/frontend/projectmgmt-web/src/app/features/spec-hub/spec-hub-page.ts) |
 | **Store Tác Vụ Nhanh AI Ngầm** | `AiQuickActionService` | [`ai-quick-action.service.ts`](file:///c:/Users/hoang/Downloads/ProjectMgmt/frontend/projectmgmt-web/src/app/core/services/ai-quick-action.service.ts) |
 | **Khay Xác Nhận Tác Vụ Nhanh Toàn Cục** | `AiQuickActionTrayComponent` | [`ai-quick-action-tray.component.ts`](file:///c:/Users/hoang/Downloads/ProjectMgmt/frontend/projectmgmt-web/src/app/shared/components/ai-quick-action-tray/ai-quick-action-tray.component.ts) |
+| **Hợp đồng & Domain BWM + TOPSIS** | `PrioritizationContracts` | [`PrioritizationContracts.cs`](../../ProjectMgmt.Modules.Planning/Domain/Prioritization/PrioritizationContracts.cs) |
+| **Bộ Giải LP Trọng Số BWM & TOPSIS** | `BwmWeightSolver` & `TopsisTaskRanker` | [`BwmWeightSolver.cs`](../../ProjectMgmt.Modules.Planning/Application/Prioritization/BwmWeightSolver.cs) |
+| **Dịch Vụ & API Xếp Hạng Ưu Tiên** | `ProjectPrioritizationService` & `PrioritizationController` | [`PrioritizationController.cs`](../../ProjectMgmt.Solution/Controllers/PrioritizationController.cs) |
+| **Kiểm Thử Đơn Vị BWM + TOPSIS** | `BwmTopsisPrioritizationTests` | [`BwmTopsisPrioritizationTests.cs`](../../ProjectMgmt.Tests/Services/BwmTopsisPrioritizationTests.cs) |
+| **Giao Diện & Client Xếp Hạng TOPSIS** | `PriorityRankingModalComponent` & `PrioritizationService` | [`priority-ranking-modal.ts`](../../frontend/projectmgmt-web/src/app/features/backlog/components/priority-ranking-modal/priority-ranking-modal.ts) |
