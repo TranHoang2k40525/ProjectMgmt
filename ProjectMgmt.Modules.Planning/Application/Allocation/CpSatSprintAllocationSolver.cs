@@ -712,7 +712,7 @@ public sealed class CpSatSprintAllocationSolver(IGroundedSuitabilityScorer score
             SummaryVi: $"Gán {capacityViolations} thành viên bị quá tải > 100% quỹ giờ và {skillViolations} việc sai kỹ năng (tỉ lệ vi phạm {violationRate:F1}%).");
     }
 
-    private static double ComputeLoadStdDev(IReadOnlyList<double> loads)
+    private static double ComputeLoadStdDev(List<double> loads)
     {
         if (loads.Count == 0) return 0.0;
         double avg = loads.Average();
@@ -722,3 +722,4 @@ public sealed class CpSatSprintAllocationSolver(IGroundedSuitabilityScorer score
     private static string FormatSkills(IReadOnlyList<string> skills) =>
         skills.Count == 0 ? "Linh hoạt" : string.Join(", ", skills);
 }
+

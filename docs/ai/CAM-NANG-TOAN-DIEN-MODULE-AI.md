@@ -15,6 +15,7 @@
 6. [Phần VI: Kiến trúc Giao thức MCP (Model Context Protocol) & Bộ Công cụ Hệ thống](#phan-vi-kien-truc-giao-thuc-mcp-model-context-protocol-va-bo-cong-cu-he-thong)
 7. [Phần VII: Cẩm nang Tra cứu & Bộ câu hỏi Trả lời Phản biện Bảo vệ Chuyên sâu](#phan-vii-cam-nang-tra-cuu-va-bo-cau-hoi-tra-loi-phan-bien-bao-ve-chuyen-sau)
 8. [Phần VIII: Chuyên đề 7 - Bài toán Xếp hạng Ưu tiên Đa tiêu chí (BWM + TOPSIS)](#phan-viii-chuyen-de-7-bai-toan-xep-hang-uu-tien-da-tieu-chi-bwm-topsis)
+9. [Phần IX: Chuyên đề 8 - Bài toán Điều phối Nhân sự Tối ưu Sprint (OR-Tools CP-SAT)](#phan-ix-chuyen-de-8-bai-toan-dieu-phoi-nhan-su-toi-uu-sprint-or-tools-cp-sat)
 
 ---
 
@@ -42,7 +43,7 @@ Tài liệu được thiết kế theo tiêu chí **"Đọc một lần - Nắm 
 
 ## 2. Bản đồ Cấu trúc Tài liệu (Documentation Index)
 
-Bộ tài liệu được tổ chức thành 7 chuyên đề chuyên sâu + 1 phần tổng quan điều hướng, liền mạch và có liên kết chéo:
+Bộ tài liệu được tổ chức thành 8 chuyên đề chuyên sâu + 1 phần tổng quan điều hướng, liền mạch và có liên kết chéo:
 
 ```mermaid
 flowchart TD
@@ -53,6 +54,7 @@ flowchart TD
     Index --> D5["Chuyên đề 5: Kiến trúc Giao thức Mở rộng & Danh mục Công cụ"]
     Index --> D6["Chuyên đề 6: Cẩm nang Tra cứu & Trả lời Phản biện Chuyên sâu"]
     Index --> D7["Chuyên đề 7: Xếp hạng Ưu tiên Đa tiêu chí"]
+    Index --> D8["Chuyên đề 8: Điều phối Nhân sự Tối ưu CP-SAT"]
 ```
 
 ### Danh mục các chuyên đề chi tiết:
@@ -100,6 +102,10 @@ flowchart TD
    - Chứng minh ổn định thứ hạng trước nhiễu ước lượng Story Points (Kendall's $\tau = 1.0$) so với Baseline WSJF và đối chứng bài giải tay.
    - Tích hợp tự động vào đường ống đề xuất Sprint của Trợ Lý AI và giao diện Bảng Xếp hạng TOPSIS trên Backlog.
 
+8. [**Chuyên đề 8: Bài toán Điều phối Nhân sự Tối ưu Sprint (OR-Tools CP-SAT)**](./08-dieu-phoi-nhan-su-cpsat.md)
+   - Mô hình Vận trù học (Operations Research) sử dụng `Google.OrTools.Sat` giải tối ưu toàn cục biến nhị phân $x_{i,j} \in \{0, 1\}$, cân bằng tải đỉnh Min-Max $L_{\max}$ với 0% vi phạm ràng buộc cứng.
+   - Chấm điểm phù hợp có kiểm chứng (`MatchedTaskId` chống ảo giác ngữ cảnh + Skill Cosine + điểm ưu tiên $P_i$ TOPSIS), nhật ký phản chứng Counterfactual Audit Log và lưu nháp Redis trước khi commit MySQL.
+
 ---
 
 ## 3. Bảng Tra cứu Nhanh Thành phần Mã nguồn (Quick Code Locator)
@@ -136,6 +142,10 @@ flowchart TD
 | **BwmWeightSolver & TopsisTaskRanker** | Động cơ MCDM: giải LP trọng số BWM (`CR^I`) & xếp hạng khoảng cách Euclid 6 bước TOPSIS + kiểm chứng Kendall's $\tau$ | [`BwmWeightSolver.cs`](../../ProjectMgmt.Modules.Planning/Application/Prioritization/BwmWeightSolver.cs) |
 | **ProjectPrioritizationService** | Lưu trữ `ProjectBwmConfig` & `IssuePriorityCriteria` trong MySQL, xếp hạng theo scope & áp dụng vào Backlog | [`ProjectPrioritizationService.cs`](../../ProjectMgmt.Solution/Services/Ai/ProjectPrioritizationService.cs) |
 | **PrioritizationController & UI Modal** | API REST RBAC & giao diện cấu hình slider BWM, đồng hồ $CR^I$, bảng TOPSIS + chi tiết giải tay | [`PrioritizationController.cs`](../../ProjectMgmt.Solution/Controllers/PrioritizationController.cs) |
+| **CpSatSprintAllocationSolver** | Bộ giải Vận trù học OR-Tools CP-SAT: 5 ràng buộc cứng, Min-Max $L_{\max}$, phản chứng Counterfactual & mẫu Giải tay 5×3 | [`CpSatSprintAllocationSolver.cs`](../../ProjectMgmt.Modules.Planning/Application/Allocation/CpSatSprintAllocationSolver.cs) |
+| **GroundedSuitabilityScorer** | Động cơ chấm Skill Cosine đa bí danh, chặn `Viewer` & kiểm chứng `MatchedTaskId` chống ảo giác ngữ cảnh | [`GroundedSuitabilityScorer.cs`](../../ProjectMgmt.Modules.Planning/Application/Allocation/GroundedSuitabilityScorer.cs) |
+| **SprintAllocationService & Controller** | Dịch vụ điều phối nhân sự kết hợp điểm TOPSIS, Redis Staging (`alloc_*`), commit MySQL telemetry & API RBAC | [`SprintAllocationController.cs`](../../ProjectMgmt.Solution/Controllers/SprintAllocationController.cs) |
+| **SprintAllocationModalComponent** | Giao diện Backlog 2 tab hiển thị tải Trước→Sau, Counterfactual Runner-ups, bảng đối chứng Baseline & bộ Giải tay 5×3 | [`sprint-allocation-modal.ts`](../../frontend/projectmgmt-web/src/app/features/backlog/components/sprint-allocation-modal/sprint-allocation-modal.ts) |
 
 
 
@@ -1949,6 +1959,53 @@ flowchart TD
 
 ---
 
+# Phần IX: CHUYÊN ĐỀ 8: BÀI TOÁN ĐIỀU PHỐI NHÂN SỰ TỐI ƯU SPRINT (OR-TOOLS CP-SAT)
+
+---
+
+## 1. Kiến trúc Điều phối Nhân sự Tối ưu Toàn cục & Chống Ảo giác
+
+Khác với thuật toán Tham lam (Greedy) dễ đẩy toàn bộ việc khó cho một Senior gây quá tải hoặc mắc kẹt cục bộ làm rớt việc phía sau, hệ thống sử dụng bộ giải **Constraint Programming - Satisfiability (`Google.OrTools.Sat` / CP-SAT)** để tìm phân hoạch tối ưu toàn cục trên không gian biến nhị phân $x_{i,j} \in \{0, 1\}$. Lưu ý ranh giới nhiệm vụ nhóm: Module này sử dụng `StoryPoints` hiện hữu của từng công việc (giữ nguyên cho Task 2 LightGBM thực hiện độc lập) và nhận trực tiếp điểm ưu tiên $P_i \in [0, 1]$ từ Task 1 (BWM + TOPSIS).
+
+```mermaid
+flowchart TD
+    SRC_TASK["Danh sách Công việc Sprint hoặc Backlog\n(Kỹ năng bắt buộc, Story Points, Điểm P từ TOPSIS)"] --> MATRIX["Bộ Tính Điểm Phù Hợp Có Kiểm Chứng\n(Tính Skill Cosine, Rubric Ngữ Cảnh & Giờ Ước Lượng)"]
+    SRC_MEM["Hồ sơ Nhân sự Thực tế\n(Kỹ năng, Vai trò, Giờ khả dụng, Vận tốc h/SP)"] --> MATRIX
+
+    LLM["Mô Hình Ngôn Ngữ Lớn (Tùy Chọn)\n(Chấm Rubric Ngữ Cảnh 4 Mức)"] -.->|"Bắt buộc khớp ID lịch sử thật"| MATRIX
+    MATRIX --> CPSAT["Bộ Giải Tối Ưu Tổ Hợp CP-SAT\n(5 Ràng Buộc Cứng & Cân Bằng Tải Min-Max)"]
+
+    CPSAT --> PLAN["Kế Hoạch Phân Công Tối Ưu\n(Kèm Phản Chứng & Việc Dư Giữ Lại Backlog)"]
+    CPSAT --> BASE["So Sánh Baseline Đối Chứng\n(Tham Lam Có Ràng Buộc & Tham Lam Không Kiểm Soát)"]
+
+    PLAN --> REDIS["Vùng Đệm Nháp Phân Tán TTL 2 Giờ\n(Cho Phép Điều Chỉnh Nhân Sự & Ghi Lý Do)"]
+    REDIS -->|"Xác Nhận Áp Dụng Đủ Quyền RBAC"| MYSQL["Kho Lưu Trữ Chính & Nhật Ký Kiểm Toán AI\n(Cập Nhật Người Phụ Trách & Phản Hồi Học Máy)"]
+```
+
+---
+
+## 2. Công thức Toán học, 5 Ràng buộc Cứng & Bộ Kiểm chứng Giải tay 5×3
+
+- **Giờ ước lượng cá nhân & Điểm phù hợp $W_{i,j}$:**
+  $$h_{i,j} = \max\!\left(1, \lceil \max(0.5, SP_i) \cdot \max(0.5, v_j) \rceil\right), \quad W_{i,j} = \alpha (100 \cdot P_i) + \beta S_{i,j} + \gamma C_{i,j}$$
+  với mặc định $\alpha = 0.45$ (TOPSIS Priority $P_i \in [0, 1]$), $\beta = 0.35$ (TF-IDF Cosine kỹ năng $S_{i,j} \in [0, 100]$), $\gamma = 0.20$ (ngữ cảnh lịch sử 4 mức $C_{i,j} \in \{0, 30, 70, 100\}$).
+- **Hàm mục tiêu tối đa hóa trên số nguyên Int64 & Cân bằng tải Min-Max:**
+  $$\max Z = \sum_{i=1}^{M}\sum_{j=1}^{N} \text{round}(100 \cdot W_{i,j}) \cdot x_{i,j} - \lambda \cdot L_{\max}$$
+  với $\lambda = 50$ và 5 ràng buộc cứng: (1) Đủ kỹ năng bắt buộc & chặn vai trò `Viewer` ($x_{i,j} = 0$); (2) Mỗi việc giao tối đa 1 người ($\sum_j x_{i,j} \le 1$, việc thiếu năng lực tự đẩy an toàn vào `UnassignedBacklog`); (3) Không vượt quỹ giờ khả dụng $H_j^{\text{avail}} = H_j^{\text{cap}} - H_j^{\text{active}}$; (4) Trần công việc $\le \max(0, K_{\max} - \text{ActiveTasks}_j)$; (5) Tuyến tính hóa tải đỉnh $100 \cdot (H_j^{\text{active}} + \sum_i h_{i,j} x_{i,j}) \le L_{\max} \cdot \max(H_j^{\text{cap}}, H_j^{\text{active}})$.
+- **Kết quả Bộ Kiểm chứng Giải tay chuẩn 5×3** (An $H^{\text{avail}}=16$h, Bình $20$h, Chi $12$h; 5 việc `T1..T5` lần lượt $10$h, $10$h, $6$h, $6$h, $10$h):
+  - **Greedy Có Ràng buộc** gán `T3 -> D2` khiến `D2` còn $4$h không đủ gánh `T5 (10h Backend)` $\Rightarrow$ chỉ xếp được **4/5 việc** ($\sum W = 309.75$).
+  - **CP-SAT Toàn cục** chủ động đẩy `T3 -> D3` (đổi $-15.00$đ để cứu `T5 -> D2` lấy $+48.50$đ $\Rightarrow$ lãi ròng $+33.50$đ): xếp trọn **5/5 việc**, $\sum W = 343.25$, $L_{\max}^* = 100\%$, $Z^* = 34325 - 50 \times 100 = \mathbf{29325}$, 0% vi phạm ràng buộc cứng.
+
+---
+
+## 3. Nhật ký Phản chứng Counterfactual, Redis Staging & Commit MySQL
+
+- **Chống ảo giác LLM (`VerifyAndNormalizeRubric`):** Nếu bật chấm ngữ cảnh bằng Gemini cho dữ liệu dự án thật, mọi `MatchedTaskId` do LLM sinh ra đều bị đối chiếu với lịch sử 10 việc gần nhất của nhân sự đó; ID bịa lập tức bị ép về `0` điểm ngữ cảnh.
+- **Nhật ký Phản chứng Counterfactual:** Mỗi dòng phân công kèm Top-2 `RunnerUps` giải thích rõ lý do loại từng ứng viên khác (thiếu kỹ năng, vượt quỹ giờ, vượt số việc tối đa $K_{\max}$, hay bị hoán đổi tối ưu toàn cục để cứu việc sau).
+- **An toàn 2 pha Redis $\rightarrow$ MySQL & RBAC:** `POST solve` nháp kế hoạch vào Redis với tiền tố `alloc_{Guid}` (TTL 2 giờ); `POST apply` kiểm tra đồng thời `issue.assign` và `issue.update`, khóa không cho commit mẫu demo giải tay, chống commit lặp (`409 Conflict`), cho phép điều phối viên chỉnh tay người nhận + ghi lý do (`Overridden`) và ghi đầy đủ vào `AiAssignmentRun` (`Strategy = "Hybrid"`), `AiAssignmentCandidate`, `AiAssignmentDecision`, `IssueAssignmentHistory` và `ActivityLog`.
+
+---
+
 ## 9. Bảng Tổng Hợp Tham Chiếu Mã Nguồn Toàn Bộ Module AI
 
 | Nhóm Nghiệp Vụ | Tên Lớp / Tệp Mã Nguồn | Đường Dẫn Mã Nguồn Cụ Thể |
@@ -1999,3 +2056,8 @@ flowchart TD
 | **Dịch Vụ & API Xếp Hạng Ưu Tiên** | `ProjectPrioritizationService` & `PrioritizationController` | [`PrioritizationController.cs`](../../ProjectMgmt.Solution/Controllers/PrioritizationController.cs) |
 | **Kiểm Thử Đơn Vị BWM + TOPSIS** | `BwmTopsisPrioritizationTests` | [`BwmTopsisPrioritizationTests.cs`](../../ProjectMgmt.Tests/Services/BwmTopsisPrioritizationTests.cs) |
 | **Giao Diện & Client Xếp Hạng TOPSIS** | `PriorityRankingModalComponent` & `PrioritizationService` | [`priority-ranking-modal.ts`](../../frontend/projectmgmt-web/src/app/features/backlog/components/priority-ranking-modal/priority-ranking-modal.ts) |
+| **Hợp đồng & Chấm Điểm Phù Hợp CP-SAT** | `AllocationContracts` & `GroundedSuitabilityScorer` | [`AllocationContracts.cs`](../../ProjectMgmt.Modules.Planning/Domain/Allocation/AllocationContracts.cs) |
+| **Bộ Giải Tối Ưu Tổ Hợp CP-SAT** | `CpSatSprintAllocationSolver` | [`CpSatSprintAllocationSolver.cs`](../../ProjectMgmt.Modules.Planning/Application/Allocation/CpSatSprintAllocationSolver.cs) |
+| **Dịch Vụ & API Điều Phối Nhân Sự** | `SprintAllocationService` & `SprintAllocationController` | [`SprintAllocationController.cs`](../../ProjectMgmt.Solution/Controllers/SprintAllocationController.cs) |
+| **Kiểm Thử Đơn Vị & Tích Hợp CP-SAT** | `CpSatSprintAllocationTests` | [`CpSatSprintAllocationTests.cs`](../../ProjectMgmt.Tests/Services/CpSatSprintAllocationTests.cs) |
+| **Giao Diện & Client Điều Phối CP-SAT** | `SprintAllocationModalComponent` & `AllocationService` | [`sprint-allocation-modal.ts`](../../frontend/projectmgmt-web/src/app/features/backlog/components/sprint-allocation-modal/sprint-allocation-modal.ts) |

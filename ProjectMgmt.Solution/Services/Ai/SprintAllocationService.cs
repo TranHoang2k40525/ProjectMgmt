@@ -794,12 +794,12 @@ public sealed class SprintAllocationService(
         var result = new Dictionary<Guid, double>();
         try
         {
-            var conn = planningDb.Database.GetDbConnection();
-            if (conn.ProviderName?.Contains("InMemory", StringComparison.OrdinalIgnoreCase) == true)
+            if (!planningDb.Database.IsRelational())
             {
                 return result;
             }
 
+            var conn = planningDb.Database.GetDbConnection();
             if (conn.State != ConnectionState.Open) await conn.OpenAsync(ct);
 
             await using var cmd = conn.CreateCommand();
@@ -1148,3 +1148,4 @@ Trả về DUY NHẤT JSON:
         return clean.Length > maxLength ? clean[..maxLength] : clean;
     }
 }
+

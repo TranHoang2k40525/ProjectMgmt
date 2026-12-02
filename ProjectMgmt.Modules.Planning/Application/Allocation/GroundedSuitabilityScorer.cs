@@ -366,3 +366,4 @@ public sealed partial class GroundedSuitabilityScorer : IGroundedSuitabilityScor
     [GeneratedRegex(@"[\p{L}\p{N}#\+\.]+")]
     private static partial Regex WordRegex();
 }
+

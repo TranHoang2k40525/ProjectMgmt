@@ -194,3 +194,4 @@ public sealed record AllocationPlanResult(
     IReadOnlyList<MemberLoadSummary> MemberLoads,
     IReadOnlyList<TaskMemberCellBreakdown> MatrixCells,
     IReadOnlyList<AlgorithmBaselineMetrics> BaselineComparisons);
+

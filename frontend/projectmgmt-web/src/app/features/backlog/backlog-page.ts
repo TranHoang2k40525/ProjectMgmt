@@ -26,11 +26,12 @@ import { ContextMenuComponent, ContextMenuItemAction } from '../../shared/compon
 import { NoProjectStateComponent } from '../../shared/components/no-project-state/no-project-state.component';
 import { AiDecomposeModalComponent } from './components/ai-decompose-modal/ai-decompose-modal';
 import { PriorityRankingModalComponent } from './components/priority-ranking-modal/priority-ranking-modal';
+import { SprintAllocationModalComponent } from './components/sprint-allocation-modal/sprint-allocation-modal';
 
 @Component({
   selector: 'app-backlog-page',
   standalone: true,
-  imports: [CommonModule, FormsModule, OverlayModule, DragDropModule, ContextMenuComponent, NoProjectStateComponent, AiDecomposeModalComponent, PriorityRankingModalComponent],
+  imports: [CommonModule, FormsModule, OverlayModule, DragDropModule, ContextMenuComponent, NoProjectStateComponent, AiDecomposeModalComponent, PriorityRankingModalComponent, SprintAllocationModalComponent],
   templateUrl: './backlog-page.html',
   styleUrl: './backlog-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -93,6 +94,7 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
   // AI Decompose & Prioritization Modal State
   showAiDecomposeModal = signal<boolean>(false);
   showPriorityRankingModal = signal<boolean>(false);
+  showSprintAllocationModal = signal<boolean>(false);
 
   openAiDecomposeModal(): void {
     this.showAiDecomposeModal.set(true);
@@ -102,6 +104,10 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
     this.showPriorityRankingModal.set(true);
   }
 
+  openSprintAllocationModal(): void {
+    this.showSprintAllocationModal.set(true);
+  }
+
   onAiProposalApplied(): void {
     this.showAiDecomposeModal.set(false);
     this.onAiDataChanged();
@@ -109,6 +115,11 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
 
   onPriorityRankingApplied(): void {
     this.showPriorityRankingModal.set(false);
+    this.onAiDataChanged();
+  }
+
+  onSprintAllocationApplied(): void {
+    this.showSprintAllocationModal.set(false);
     this.onAiDataChanged();
   }
 

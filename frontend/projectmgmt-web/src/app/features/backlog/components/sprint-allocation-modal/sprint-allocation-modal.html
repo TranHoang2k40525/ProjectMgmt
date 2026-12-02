@@ -1,0 +1,538 @@
+<div class="allocation-backdrop" role="dialog" aria-modal="true" aria-labelledby="allocationModalTitle">
+  <div class="allocation-modal">
+    <header class="modal-header">
+      <div class="header-title-wrap">
+        <div class="header-icon">
+          <span class="material-symbols-outlined" aria-hidden="true">groups</span>
+        </div>
+        <div>
+          <h2 id="allocationModalTitle">Điều phối nhân sự thông minh (OR-Tools CP-SAT)</h2>
+          <p class="header-subtitle">
+            Tối ưu hóa ràng buộc cứng kỹ năng, quỹ giờ khả dụng, cân bằng tải Min-Max L_max và nhật ký phản chứng Counterfactual
+          </p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button
+          type="button"
+          class="btn-demo"
+          data-testid="btn-load-cpsat-demo"
+          (click)="loadHandCalcPreset()"
+          [disabled]="isSolving()"
+        >
+          <span class="material-symbols-outlined text-[16px]" aria-hidden="true">calculate</span>
+          <span>Nạp mẫu Giải tay (5×3)</span>
+        </button>
+        <button type="button" class="btn-icon-close" (click)="closeModal.emit()" aria-label="Đóng cửa sổ">
+          <span class="material-symbols-outlined" aria-hidden="true">close</span>
+        </button>
+      </div>
+    </header>
+
+    <nav class="modal-tabs" aria-label="Chế độ xem điều phối">
+      <button
+        type="button"
+        class="tab-btn"
+        [class.active]="activeTab() === 'allocation'"
+        (click)="setTab('allocation')"
+      >
+        <span class="material-symbols-outlined text-[16px]" aria-hidden="true">fact_check</span>
+        <span>Bảng điều phối CP-SAT</span>
+      </button>
+      <button
+        type="button"
+        class="tab-btn"
+        [class.active]="activeTab() === 'math'"
+        (click)="setTab('math')"
+      >
+        <span class="material-symbols-outlined text-[16px]" aria-hidden="true">tune</span>
+        <span>Trọng số & Chi tiết Giải tay</span>
+      </button>
+    </nav>
+
+    <div class="modal-body">
+      @if (activeTab() === 'allocation') {
+        <section class="controls-bar">
+          <div class="control-group">
+            <label for="allocScopeSelect">Phạm vi công việc</label>
+            <select
+              id="allocScopeSelect"
+              [ngModel]="selectedScope()"
+              (ngModelChange)="onScopeChange($event)"
+              [disabled]="isSolving() || isLoadingInputs()"
+            >
+              <option value="unassigned">Công việc chưa phân công trong dự án</option>
+              <option value="all">Toàn bộ công việc mở (chưa Done)</option>
+              <option value="backlog">Chỉ các việc đang nằm ở Backlog</option>
+              @for (sprint of sprints; track sprint.id) {
+                <option [value]="'sprint:' + sprint.id">Sprint: {{ sprint.name }}</option>
+              }
+              <option value="demo_handcalc">Mẫu đối chiếu Giải tay chuẩn 5×3 (0-1 Knapsack + Min-Max)</option>
+            </select>
+          </div>
+
+          <label class="toggle-chip" [class.disabled]="isDemoMode() || !canManageParameters">
+            <input
+              type="checkbox"
+              [ngModel]="useLlmContextScoring()"
+              (ngModelChange)="useLlmContextScoring.set($event)"
+              [disabled]="isDemoMode() || !canManageParameters"
+            />
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">psychology</span>
+            <span>Dùng Gemini Rubric ngữ cảnh</span>
+          </label>
+
+          <button
+            type="button"
+            class="btn-primary-action"
+            data-testid="btn-run-cpsat-solve"
+            (click)="runSolve()"
+            [disabled]="isSolving() || isLoadingInputs()"
+          >
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">bolt</span>
+            <span>{{ isSolving() ? 'Đang giải CP-SAT...' : 'Chạy tối ưu CP-SAT' }}</span>
+          </button>
+        </section>
+
+        @if (solveResult(); as res) {
+          <section class="status-ribbon">
+            <div class="badge-row">
+              <span class="pill pill-solver">
+                <span class="material-symbols-outlined text-[15px]" aria-hidden="true">verified</span>
+                Trạng thái Solver: {{ res.solverStatus }} ({{ res.solveDurationMs }} ms)
+              </span>
+              @if (res.stagedInRedis) {
+                <span class="pill pill-redis">
+                  <span class="material-symbols-outlined text-[15px]" aria-hidden="true">memory</span>
+                  Đã nháp vào Redis ({{ res.planId }})
+                </span>
+              } @else if (res.isDemoPreset) {
+                <span class="pill pill-demo">
+                  <span class="material-symbols-outlined text-[15px]" aria-hidden="true">school</span>
+                  Chế độ đối chiếu Giải tay 5×3 (Không ghi DB)
+                </span>
+              }
+              @if (res.usedLlmContextScoring) {
+                <span class="pill pill-llm">
+                  <span class="material-symbols-outlined text-[15px]" aria-hidden="true">psychology</span>
+                  Đã chấm ngữ cảnh Gemini Rubric (Đã kiểm chứng ID lịch sử)
+                </span>
+              }
+            </div>
+
+            @if (res.warnings.length > 0) {
+              <div class="warnings-box">
+                @for (w of res.warnings; track $index) {
+                  <div class="warning-line">
+                    <span class="material-symbols-outlined text-[16px]" aria-hidden="true">warning</span>
+                    <span>{{ w }}</span>
+                  </div>
+                }
+              </div>
+            }
+          </section>
+
+          <section class="kpi-grid">
+            <article class="kpi-card">
+              <span class="kpi-label">Đã phân công tối ưu</span>
+              <strong class="kpi-value">{{ res.assignments.length }} / {{ res.inputTasks.length }} việc</strong>
+              <span class="kpi-sub">0% vi phạm kỹ năng &amp; giờ làm</span>
+            </article>
+            <article class="kpi-card">
+              <span class="kpi-label">Tải đỉnh Min-Max (L_max)</span>
+              <strong class="kpi-value" [class.high-load]="res.maxMemberLoadPercent >= 90">{{ res.maxMemberLoadPercent }}%</strong>
+              <span class="kpi-sub">Trần % tải nặng nhất toàn nhóm</span>
+            </article>
+            <article class="kpi-card">
+              <span class="kpi-label">Độ lệch chuẩn tải (StdDev)</span>
+              <strong class="kpi-value">{{ res.teamLoadStdDevPercent | number: '1.2-2' }}%</strong>
+              <span class="kpi-sub">Thước đo độ đồng đều tải</span>
+            </article>
+            <article class="kpi-card">
+              <span class="kpi-label">Hàm mục tiêu (Z*)</span>
+              <strong class="kpi-value">{{ res.objectiveValueZ | number }}</strong>
+              <span class="kpi-sub">Tổng điểm W = {{ res.totalSuitabilityValue | number: '1.2-2' }}</span>
+            </article>
+          </section>
+
+          <section class="panel-card">
+            <div class="panel-header">
+              <h3>
+                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">monitoring</span>
+                Tải công việc thành viên (Trước → Sau khi phân công)
+              </h3>
+            </div>
+            <div class="member-load-grid">
+              @for (m of res.memberLoads; track m.userId) {
+                <div class="member-load-item">
+                  <div class="member-load-top">
+                    <span class="member-name">{{ m.fullName }}</span>
+                    <span class="member-hours">
+                      {{ m.hoursBefore }}h + {{ m.addedHours }}h = <strong>{{ m.hoursAfter }} / {{ m.sprintCapacityHours }}h</strong>
+                      ({{ m.utilizationPercent | number: '1.0-1' }}%)
+                    </span>
+                  </div>
+                  <div class="progress-track">
+                    <div
+                      class="progress-fill"
+                      [class.warn]="m.utilizationPercent >= 85"
+                      [style.width.%]="m.utilizationPercent > 100 ? 100 : m.utilizationPercent"
+                    ></div>
+                  </div>
+                  <div class="member-load-meta">
+                    <span>Khả dụng trước giải: {{ m.availableHoursBefore }}h</span>
+                    <span>Tổng việc sau giải: {{ m.assignedTaskCountAfter }} việc</span>
+                  </div>
+                </div>
+              }
+            </div>
+          </section>
+
+          <section class="panel-card">
+            <div class="panel-header">
+              <h3>
+                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">assignment_ind</span>
+                Bảng phân công CP-SAT &amp; Nhật ký phản chứng (Counterfactual Audit)
+              </h3>
+              @if (overriddenCount() > 0) {
+                <span class="override-badge">Đang điều chỉnh tay: {{ overriddenCount() }} việc</span>
+              }
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Công việc</th>
+                    <th>Người được phân công</th>
+                    <th>Quỹ giờ &amp; Tải</th>
+                    <th>Điểm phù hợp W</th>
+                    <th>Phản chứng: Vì sao không chọn người khác?</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (row of res.assignments; track row.taskId) {
+                    <tr [class.row-overridden]="isRowOverridden(row)">
+                      <td>
+                        <div class="task-cell">
+                          @if (row.issueKey) {
+                            <span class="issue-key">{{ row.issueKey }}</span>
+                          }
+                          <div class="task-title">{{ row.taskTitle }}</div>
+                          <div class="task-meta">
+                            <span>Kỹ năng: {{ row.requiredSkillSummary }}</span>
+                            <span>{{ row.storyPoints }} SP</span>
+                            <span>P(TOPSIS): {{ row.topsisPriorityScore | number: '1.2-2' }}</span>
+                          </div>
+                        </div>
+                      </td>
+                      <td>
+                        <div class="assignee-cell">
+                          <select
+                            [ngModel]="getSelectedAssigneeId(row)"
+                            (ngModelChange)="setRowAssignee(row, $event)"
+                            [disabled]="res.isDemoPreset || !canApplyAllocation"
+                            [attr.aria-label]="'Chọn người phụ trách cho ' + row.taskTitle"
+                          >
+                            @for (cand of getMemberCandidates(row); track cand.userId) {
+                              <option [value]="cand.userId">
+                                {{ cand.fullName }}{{ cand.userId === row.assignedUserId ? ' (CP-SAT đề xuất)' : '' }}
+                              </option>
+                            }
+                          </select>
+                          @if (isRowOverridden(row)) {
+                            <input
+                              type="text"
+                              class="override-input"
+                              placeholder="Lý do điều chỉnh nhân sự..."
+                              [ngModel]="getOverrideReason(row.taskId)"
+                              (ngModelChange)="setRowOverrideReason(row.taskId, $event)"
+                            />
+                          } @else {
+                            <div class="context-note">Ngữ cảnh: {{ row.contextJustification }}</div>
+                          }
+                        </div>
+                      </td>
+                      <td>
+                        <div class="hours-cell">
+                          <strong>+{{ row.estimatedHoursForUser }}h</strong>
+                          <span>{{ row.userHoursBefore }}h → {{ row.userHoursAfter }}/{{ row.userMaxCapacity }}h</span>
+                        </div>
+                      </td>
+                      <td>
+                        <div class="score-cell">
+                          <strong>{{ row.finalSuitabilityScore | number: '1.2-2' }}</strong>
+                          <span>Skill Cosine: {{ row.skillMatchScore | number: '1.2-2' }}</span>
+                          <span>Context: {{ row.contextContinuityScore }}%</span>
+                        </div>
+                      </td>
+                      <td>
+                        @if (row.runnerUps.length > 0) {
+                          <ul class="counterfactual-list">
+                            @for (ru of row.runnerUps; track ru.userId) {
+                              <li>
+                                <strong>{{ ru.userName }} ({{ ru.suitabilityScore | number: '1.2-2' }}đ):</strong>
+                                <span>{{ ru.rejectionReason }}</span>
+                              </li>
+                            }
+                          </ul>
+                        } @else {
+                          <span class="muted">Không có ứng viên dự bị khác.</span>
+                        }
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          @if (res.unassignedBacklog.length > 0) {
+            <section class="panel-card panel-warn">
+              <div class="panel-header">
+                <h3>
+                  <span class="material-symbols-outlined text-[18px]" aria-hidden="true">inventory_2</span>
+                  Công việc giữ lại Backlog ({{ res.unassignedBacklog.length }}) để bảo toàn 0% vi phạm ràng buộc
+                </h3>
+              </div>
+              <ul class="unassigned-list">
+                @for (u of res.unassignedBacklog; track u.taskId) {
+                  <li>
+                    <div>
+                      @if (u.issueKey) {
+                        <span class="issue-key">{{ u.issueKey }}</span>
+                      }
+                      <strong>{{ u.title }}</strong> (P = {{ u.topsisPriorityScore | number: '1.2-2' }})
+                    </div>
+                    <span class="unassigned-reason">{{ u.reason }}</span>
+                  </li>
+                }
+              </ul>
+            </section>
+          }
+
+          @if (res.baselineComparisons.length > 0) {
+            <section class="panel-card">
+              <div class="panel-header">
+                <h3>
+                  <span class="material-symbols-outlined text-[18px]" aria-hidden="true">balance</span>
+                  Bảng đối chứng thực nghiệm: CP-SAT vs Baseline Tham lam
+                </h3>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table compact">
+                  <thead>
+                    <tr>
+                      <th>Thuật toán</th>
+                      <th>Việc đã giao</th>
+                      <th>Tổng điểm W</th>
+                      <th>Tải đỉnh L_max</th>
+                      <th>StdDev tải</th>
+                      <th>Vi phạm (Skill / Giờ)</th>
+                      <th>Tỷ lệ vi phạm</th>
+                      <th>Kết luận</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (b of res.baselineComparisons; track b.algorithmName) {
+                      <tr [class.highlight-row]="$index === 0">
+                        <td><strong>{{ b.algorithmName }}</strong></td>
+                        <td>{{ b.assignedTasksCount }} / {{ b.totalTasksCount }}</td>
+                        <td>{{ b.totalSuitabilityValue | number: '1.2-2' }}</td>
+                        <td>{{ b.maxMemberLoadPercent | number: '1.1-1' }}%</td>
+                        <td>{{ b.teamLoadStdDevPercent | number: '1.2-2' }}%</td>
+                        <td>{{ b.skillViolationCount }} / {{ b.capacityViolationCount }}</td>
+                        <td>
+                          <span [class.violation-bad]="b.constraintViolationRatePercent > 0" [class.violation-ok]="b.constraintViolationRatePercent === 0">
+                            {{ b.constraintViolationRatePercent | number: '1.1-1' }}%
+                          </span>
+                        </td>
+                        <td>{{ b.summaryVi }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          }
+        } @else if (isLoadingInputs() || isSolving()) {
+          <div class="empty-state">
+            <span class="material-symbols-outlined spin" aria-hidden="true">sync</span>
+            <p>Đang tải dữ liệu và giải bài toán CP-SAT...</p>
+          </div>
+        } @else {
+          <div class="empty-state">
+            <span class="material-symbols-outlined" aria-hidden="true">inbox</span>
+            <p>Không có công việc hoặc thành viên phù hợp trong phạm vi đang chọn. Bạn có thể bấm "Nạp mẫu Giải tay (5×3)" để kiểm chứng mô hình toán học.</p>
+          </div>
+        }
+      }
+
+      @if (activeTab() === 'math') {
+        <section class="panel-card">
+          <div class="panel-header">
+            <h3>
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">tune</span>
+              Tham số hàm mục tiêu đa trọng số &amp; Ràng buộc CP-SAT
+            </h3>
+            <span class="weight-pill" [class.invalid]="!isWeightSumValid()">
+              Tổng α + β + γ = {{ weightSum() | number: '1.2-2' }} (Chuẩn = 1.00)
+            </span>
+          </div>
+
+          <div class="params-grid">
+            <label class="param-field">
+              <span>α — Trọng số ưu tiên TOPSIS</span>
+              <input type="number" step="0.05" min="0" max="1" [ngModel]="params().alphaPriority" (ngModelChange)="updateParam('alphaPriority', $event)" />
+            </label>
+            <label class="param-field">
+              <span>β — Trọng số khớp kỹ năng Cosine</span>
+              <input type="number" step="0.05" min="0" max="1" [ngModel]="params().betaSkill" (ngModelChange)="updateParam('betaSkill', $event)" />
+            </label>
+            <label class="param-field">
+              <span>γ — Trọng số ngữ cảnh lịch sử</span>
+              <input type="number" step="0.05" min="0" max="1" [ngModel]="params().gammaContext" (ngModelChange)="updateParam('gammaContext', $event)" />
+            </label>
+            <label class="param-field">
+              <span>λ — Hệ số phạt tải đỉnh L_max</span>
+              <input type="number" step="10" min="0" max="1000" [ngModel]="params().loadBalancePenalty" (ngModelChange)="updateParam('loadBalancePenalty', $event)" />
+            </label>
+            <label class="param-field">
+              <span>K_max — Giới hạn việc mỗi người</span>
+              <input type="number" step="1" min="1" max="25" [ngModel]="params().maxTasksPerMember" (ngModelChange)="updateParam('maxTasksPerMember', $event)" />
+            </label>
+            <label class="param-field checkbox-param">
+              <input type="checkbox" [ngModel]="params().enforceRequiredSkill" (ngModelChange)="updateParam('enforceRequiredSkill', $event)" />
+              <span>Bật ràng buộc cứng Kỹ năng &amp; chặn Viewer</span>
+            </label>
+          </div>
+
+          <div class="formula-box">
+            <div><strong>Công thức điểm phù hợp:</strong> W<sub>i,j</sub> = α·(100·P<sub>i</sub>) + β·Skill<sub>i,j</sub> + γ·Context<sub>i,j</sub> (Skill, Context trên thang 0..100)</div>
+            <div><strong>Hàm mục tiêu CP-SAT:</strong> Maximize Z = Σround(100·W<sub>i,j</sub>)·x<sub>i,j</sub> − λ·L<sub>max</sub></div>
+            <div><strong>Tuyến tính hóa giờ công &amp; tải đỉnh:</strong> h<sub>i,j</sub> = max(1, ceil(SP<sub>i</sub> · v<sub>j</sub>)), 100·(H<sub>j</sub><sup>active</sup> + Σh<sub>i,j</sub>·x<sub>i,j</sub>) ≤ L<sub>max</sub>·max(Cap<sub>j</sub>, H<sub>j</sub><sup>active</sup>)</div>
+          </div>
+
+          <div class="params-actions">
+            <button type="button" class="btn-primary-action" (click)="runSolve()" [disabled]="isSolving() || !isWeightSumValid()">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">refresh</span>
+              <span>Giải lại CP-SAT với tham số mới</span>
+            </button>
+          </div>
+        </section>
+
+        @if (solveResult(); as res) {
+          <section class="panel-card">
+            <div class="panel-header">
+              <h3>
+                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">group</span>
+                Thông số năng lực nhân sự đầu vào ({{ res.inputMembers.length }})
+              </h3>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table compact">
+                <thead>
+                  <tr>
+                    <th>Thành viên</th>
+                    <th>Vai trò</th>
+                    <th>Kỹ năng</th>
+                    <th>Cap Sprint</th>
+                    <th>Đang làm</th>
+                    <th>Khả dụng</th>
+                    <th>Vận tốc v_j</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (m of res.inputMembers; track m.userId) {
+                    <tr>
+                      <td><strong>{{ m.fullName }}</strong></td>
+                      <td>{{ m.roles.join(', ') }}</td>
+                      <td>{{ formatSkillList(m.skills) }}</td>
+                      <td>{{ m.sprintCapacityHours }}h</td>
+                      <td>{{ m.currentActiveHours }}h ({{ m.currentActiveTaskCount }} việc)</td>
+                      <td><strong>{{ m.availableHours }}h</strong></td>
+                      <td>{{ m.hoursPerPointVelocity | number: '1.1-2' }} h/SP</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="panel-card">
+            <div class="panel-header">
+              <h3>
+                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">grid_on</span>
+                Ma trận đối chiếu từng ô W<sub>i,j</sub> &amp; Giờ ước lượng h<sub>i,j</sub> (Phục vụ Giải tay)
+              </h3>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table compact">
+                <thead>
+                  <tr>
+                    <th>Công việc \ Nhân sự</th>
+                    @for (m of res.inputMembers; track m.userId) {
+                      <th>{{ m.fullName }}</th>
+                    }
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (t of res.inputTasks; track t.taskId) {
+                    <tr>
+                      <td>
+                        <strong>{{ t.issueKey || t.taskId }}</strong> — {{ t.title }}
+                        <div class="task-meta">{{ t.storyPoints }} SP | P={{ t.topsisPriorityScore | number: '1.2-2' }}</div>
+                      </td>
+                      @for (m of res.inputMembers; track m.userId) {
+                        @if (matrixCellLookup(t.taskId, m.userId); as cell) {
+                          <td [class.cell-blocked]="!cell.hasRequiredSkill" [class.cell-valid]="cell.hasRequiredSkill">
+                            <div><strong>W = {{ cell.finalSuitabilityScore | number: '1.2-2' }}</strong> ({{ cell.estimatedHours }}h)</div>
+                            <div class="cell-breakdown">
+                              P={{ cell.priorityComponent | number: '1.1-1' }} | S={{ cell.skillComponent | number: '1.2-2' }} | C={{ cell.contextComponent | number: '1.2-2' }}
+                            </div>
+                            <div class="cell-scaled">
+                              {{ cell.hasRequiredSkill ? 'Int64: ' + cell.scaledObjectiveWeight : 'Chặn kỹ năng' }}
+                            </div>
+                          </td>
+                        } @else {
+                          <td>-</td>
+                        }
+                      }
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </section>
+        }
+      }
+    </div>
+
+    <footer class="modal-footer">
+      <div class="footer-info">
+        <span class="material-symbols-outlined text-[16px]" aria-hidden="true">info</span>
+        @if (solveResult(); as res) {
+          @if (res.isDemoPreset) {
+            <span>Chế độ Giải tay 5×3 chỉ phục vụ kiểm toán toán học, không ghi vào CSDL dự án.</span>
+          } @else if (res.stagedInRedis) {
+            <span>Kế hoạch nháp {{ res.planId }} đang giữ trong Redis; chỉ lưu CSDL khi bạn bấm Áp dụng phân công.</span>
+          }
+        } @else {
+          <span>Chọn phạm vi và nhấn Chạy tối ưu CP-SAT để lập kế hoạch phân công.</span>
+        }
+      </div>
+      <div class="footer-actions">
+        <button type="button" class="btn-secondary" (click)="closeModal.emit()">Đóng</button>
+        <button
+          type="button"
+          class="btn-apply"
+          data-testid="btn-apply-cpsat-allocation"
+          [disabled]="!canApplyCurrentPlan() || isApplying()"
+          (click)="applyAllocationToProject()"
+        >
+          <span class="material-symbols-outlined text-[16px]" aria-hidden="true">check_circle</span>
+          <span>{{ isApplying() ? 'Đang áp dụng...' : 'Áp dụng phân công' }}</span>
+        </button>
+      </div>
+    </footer>
+  </div>
+</div>

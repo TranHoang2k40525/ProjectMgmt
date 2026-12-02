@@ -216,3 +216,4 @@ public sealed class ApplyAllocationResponseDto
     public int OverriddenCount { get; set; }
     public string Message { get; set; } = string.Empty;
 }
+
