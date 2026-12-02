@@ -44,7 +44,18 @@ using ProjectMgmt.Solution.McpServers;
 using ProjectMgmt.Solution.Services.Ai;
 using ProjectMgmt.Solution.Services.Ai.Adapters;
 
-var builder = WebApplication.CreateBuilder(args);
+var isMcpStdioMode = McpStdioServer.ShouldRunStdioMode(args);
+var hostArgs = isMcpStdioMode
+    ? args.Where(a => !string.Equals(a, "--mcp-stdio", StringComparison.OrdinalIgnoreCase)
+                   && !string.Equals(a, "--mcp", StringComparison.OrdinalIgnoreCase)).ToArray()
+    : args;
+var builder = isMcpStdioMode
+    ? WebApplication.CreateBuilder(new WebApplicationOptions
+    {
+        Args = hostArgs,
+        ContentRootPath = McpStdioServer.ResolveContentRootPath()
+    })
+    : WebApplication.CreateBuilder(hostArgs);
 
 builder.Configuration
     .AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true)
@@ -56,17 +67,24 @@ var logFilePath = Path.Combine(
     "Logs",
     "ProjectMgmt-.log");
 
-builder.Host.UseSerilog((context, services, loggerConfiguration) => loggerConfiguration
-    .ReadFrom.Configuration(context.Configuration)
-    .ReadFrom.Services(services)
-    .Enrich.FromLogContext()
-    .WriteTo.Console(formatProvider: CultureInfo.InvariantCulture)
-    .WriteTo.File(
-        logFilePath,
-        rollingInterval: RollingInterval.Day,
-        retainedFileCountLimit: 14,
-        formatProvider: CultureInfo.InvariantCulture,
-        shared: true));
+builder.Host.UseSerilog((context, services, loggerConfiguration) =>
+{
+    loggerConfiguration
+        .ReadFrom.Configuration(context.Configuration)
+        .ReadFrom.Services(services)
+        .Enrich.FromLogContext()
+        .WriteTo.File(
+            logFilePath,
+            rollingInterval: RollingInterval.Day,
+            retainedFileCountLimit: 14,
+            formatProvider: CultureInfo.InvariantCulture,
+            shared: true);
+
+    if (!isMcpStdioMode)
+    {
+        loggerConfiguration.WriteTo.Console(formatProvider: CultureInfo.InvariantCulture);
+    }
+});
 
 var connectionString = builder.Configuration.GetConnectionString("ProjectMgmt");
 if (string.IsNullOrWhiteSpace(connectionString))
@@ -399,6 +417,12 @@ builder.Services.AddScoped<IAiSprintCommitCoordinator, AiSprintCommitCoordinator
 builder.Services.AddScoped<IAiTaskQuickActionService, AiTaskQuickActionService>();
 
 var app = builder.Build();
+
+if (isMcpStdioMode)
+{
+    await McpStdioServer.RunAsync(app.Services, app.Configuration);
+    return;
+}
 
 if (!builder.Configuration.GetValue<bool>("LocalDevelopment:SkipStartupSeed"))
 using (var scope = app.Services.CreateScope())

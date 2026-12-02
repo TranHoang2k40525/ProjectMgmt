@@ -42,8 +42,7 @@ Tài liệu này tổng hợp toàn bộ câu hỏi và câu trả lời chuẩn
   - **Tầng Router Đa Mô Hình (Multi-Provider)**: [`MultiProviderAiModelClient.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Services/Ai/MultiProviderAiModelClient.cs#L25-L120)
   - **Bộ Trích Xuất Tài Liệu Vạn Năng**: [`AiDocumentTextExtractor.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Services/Ai/AiDocumentTextExtractor.cs#L10-L120)
   - **Tầng Trí Nhớ Đệm Phân Tán (Redis Staging)**: [`StackExchangeRedisStagingProvider.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Services/Ai/Adapters/StackExchangeRedisStagingProvider.cs#L8-L115) & [`ResilientStateStagingService.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Core/Staging/ResilientStateStagingService.cs#L15-L110)
-  - **Hệ Thống MCP Tools Nội Bộ**: [`SpecHubTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/SpecHubTools.cs), [`BacklogTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/BacklogTools.cs), [`SprintTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/SprintTools.cs), [`TeamTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/TeamTools.cs)
-  - **Máy Chủ Stdio MCP Server Độc Lập**: [`Program.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.McpServer/Program.cs#L20-L150)
+  - **Hệ Thống MCP Tools & Máy Chủ Stdio Hợp Nhất (`--mcp-stdio`)**: [`McpToolRegistry.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/McpToolRegistry.cs), [`McpStdioServer.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/McpStdioServer.cs), [`SpecHubTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/SpecHubTools.cs), [`BacklogTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/BacklogTools.cs), [`SprintTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/SprintTools.cs), [`TeamTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/TeamTools.cs), [`PlanningTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/PlanningTools.cs)
   - **Giao Diện Angular Client**: [`ai-agent.service.ts`](file:///c:/Users/hoang/Downloads/ProjectMgmt/frontend/projectmgmt-web/src/app/core/services/ai-agent.service.ts), [`ai-decompose-modal.ts`](file:///c:/Users/hoang/Downloads/ProjectMgmt/frontend/projectmgmt-web/src/app/features/backlog/components/ai-decompose-modal/ai-decompose-modal.ts), [`ai-decompose-modal.html`](file:///c:/Users/hoang/Downloads/ProjectMgmt/frontend/projectmgmt-web/src/app/features/backlog/components/ai-decompose-modal/ai-decompose-modal.html)
 
 ### Câu hỏi 1.4: Prompt của AI có bị hardcode trong code C# không? Quản lý và thay đổi như thế nào?
@@ -148,15 +147,15 @@ Tài liệu này tổng hợp toàn bộ câu hỏi và câu trả lời chuẩn
 
 ## 6. Nhóm Câu Hỏi 5: Chuẩn Giao Thức MCP (Model Context Protocol)
 
-### Câu hỏi 6.1: Tại sao lại xây dựng thêm dự án Console `ProjectMgmt.McpServer` bên cạnh Web API?
+### Câu hỏi 6.1: Tại sao lại tích hợp thêm chế độ máy chủ Stdio (`--mcp-stdio`) bên trong `ProjectMgmt.Solution` bên cạnh Web API?
 - **Trả lời**:
-  Dự án `ProjectMgmt.McpServer` được xây dựng để biến hệ thống Quản lý Dự án thành một **MCP Provider công nghiệp chuẩn quốc tế**:
-  - Giao tiếp qua giao thức luồng chuẩn **Standard I/O (stdin/stdout)** bằng các thông điệp JSON-RPC 2.0.
+  Chế độ Stdio ([`McpStdioServer.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/McpStdioServer.cs)) biến hệ thống Quản lý Dự án thành một **MCP Provider công nghiệp chuẩn quốc tế** theo nguyên tắc một nguồn chân lý duy nhất (Single Source of Truth — dùng chung 100% `IMcpToolRegistry` và 8 công cụ, không nhân bản dự án rời):
+  - Giao tiếp qua giao thức luồng chuẩn **Standard I/O (stdin/stdout)** bằng các thông điệp JSON-RPC 2.0 (tự động tắt log console ra stdout khi khởi chạy với `--mcp-stdio`).
   - Giúp các công cụ AI lập trình hàng đầu hiện nay như **Claude Desktop, Cursor IDE, Roo Code, Gemini CLI, Antigravity** có thể cắm trực tiếp vào hệ thống quản lý dự án, tra cứu tài liệu và lập kế hoạch mà không cần mở trình duyệt web.
 
 ### Câu hỏi 6.2: Có thể chứng minh MCP Server hoạt động bằng lệnh dòng lệnh không?
 - **Trả lời**:
-  Hoàn toàn có thể. Mở terminal, chạy `dotnet run --project ProjectMgmt.McpServer`:
+  Hoàn toàn có thể. Mở terminal, chạy `dotnet run --project ProjectMgmt.Solution -- --mcp-stdio`:
   - Gửi: `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"Tester","version":"1.0"}}}`
   - Nhận: Server phản hồi JSON `ProjectMgmt-AiSprintPlanner-McpServer` phiên bản `1.0.0`.
   - Gửi: `{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`
@@ -201,7 +200,7 @@ Tài liệu này tổng hợp toàn bộ câu hỏi và câu trả lời chuẩn
 - **Trả lời**:
   1. **A1 — Pre-Commit Revalidation chống Stale State (`AiSprintCommitCoordinator.PreCommitRevalidateAsync`)**: Ngay trước khi mở Transaction ghi MySQL từ bản Staging (TTL 24h), hệ thống nạp lại `ProjectActiveConfigResolver` (tự ánh xạ status/priority cũ không còn hợp lệ về mặc định dự án), bỏ gán (`AssigneeId = null`) nếu thành viên đã rời dự án, tạo mới nếu Issue nguồn Backlog đã xóa mềm (`IsDeleted`), và bỏ qua (`SkippedTasks`/`SkippedIssueIds`) kèm cảnh báo nếu Issue nguồn đã chuyển sang Sprint khác (đồng thời ngăn bước Rollover tự động di chuyển nhầm issue đã skip).
   2. **A2 — Phòng chống Indirect Prompt Injection (`InputGuardrail.SanitizeDocumentContent`)**: Quét và vô hiệu hóa chỉ thị ẩn/thẻ giả mạo hệ thống (`<system>`, `[SYSTEM OVERRIDE]`, `[Cảnh báo bảo mật...]`) và secret ngay trong `AiDocumentTextExtractor` và `SpecHubTools.ReadDocumentAsync`; đồng thời cô lập dữ liệu đầu vào bằng cặp thẻ `<untrusted_document_context>` / `<untrusted_spechub_context>` và Quy tắc #9 trong System Prompt.
-  3. **A3 — Chống Zip Bomb & Tràn bộ nhớ RAM (OOM)**: Giới hạn giải nén OpenXML (`.docx`, `.xlsx`) tối đa `1.000` entries, `25 MB`/entry (`MaxSingleEntryUncompressedBytes`), `50 MB` tổng giải nén (`MaxTotalUncompressedBytes`), `500.000` ký tự văn bản (`MaxExtractedTextLength`) và tắt DTD (`DtdProcessing.Prohibit`, `XmlResolver = null`) trên cả API chính lẫn `ProjectMgmt.McpServer`.
+  3. **A3 — Chống Zip Bomb & Tràn bộ nhớ RAM (OOM)**: Giới hạn giải nén OpenXML (`.docx`, `.xlsx`) và luồng PDF tối đa `1.000` entries, `25 MB`/entry (`MaxSingleEntryUncompressedBytes`), `50 MB` tổng giải nén (`MaxTotalUncompressedBytes`), `500.000` ký tự văn bản (`MaxExtractedTextLength`) và tắt DTD (`DtdProcessing.Prohibit`, `XmlResolver = null`) trên toàn bộ bộ trích xuất (`AiDocumentTextExtractor` & `SpecHubTools`) dùng chung cho cả Web API lẫn chế độ MCP Stdio (`--mcp-stdio`).
   4. **A4 — Cảnh báo Tài liệu PDF Quét Ảnh / Tài liệu Có Ảnh Nhúng**: Phát hiện PDF scan chứa `/Subtype /Image` ít chữ (`ScannedPdfMarker`) và `.docx` chứa ảnh trong `word/media/*`, lan truyền cảnh báo qua `ExtractDocumentWarnings` vào `proposal.Warnings` và phần `Lưu ý hệ thống` trong `assistantReply`.
   5. **A5 — Cửa sổ Trượt 8 lượt & Fallback Ngữ nghĩa `#mem-latest` (`AiIndexedMemoryEngine`)**: Khi câu hỏi tiếp nối dùng đại từ (`nó`, `phần vừa rồi`, `việc đó`) không khớp từ khóa tĩnh, tự động fallback về 1–2 mảnh trí nhớ mới nhất (`#mem-latest`) cùng cửa sổ trượt 8 lượt hội thoại gần nhất.
   6. **A6 — Bảo mật Phạm vi & API Token cho Standalone MCP Server (`McpScopeAuthContext`)**: Hỗ trợ khóa phạm vi 3 chiều (`PROJECTMGMT_MCP_USER_ID`, `PROJECTMGMT_MCP_ORG_ID`, `PROJECTMGMT_MCP_ALLOWED_PROJECTS`) và xác thực token thời gian hằng (`PROJECTMGMT_API_TOKEN` so khớp `Ai:McpServer:ApiToken` / `PROJECTMGMT_MCP_SERVER_API_TOKEN`), trả JSON-RPC `-32001` theo nguyên tắc fail-closed.
@@ -341,7 +340,7 @@ Tài liệu này tổng hợp toàn bộ câu hỏi và câu trả lời chuẩn
 | **MCP Backlog** | `BacklogTools` | [`BacklogTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/BacklogTools.cs) |
 | **MCP Sprint Velocity** | `SprintTools` | [`SprintTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/SprintTools.cs) |
 | **MCP Team Capacity** | `TeamTools` | [`TeamTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/TeamTools.cs) |
-| **Standalone MCP Server** | `ProjectMgmt.McpServer` | [`Program.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.McpServer/Program.cs) |
+| **MCP Stdio Server (`--mcp-stdio`)** | `McpStdioServer` & `McpScopeAuthContext` | [`McpStdioServer.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/McpStdioServer.cs) |
 | **Angular SSE Client** | `AiAgentService` | [`ai-agent.service.ts`](file:///c:/Users/hoang/Downloads/ProjectMgmt/frontend/projectmgmt-web/src/app/core/services/ai-agent.service.ts) |
 | **Angular Modal Component** | `AiDecomposeModalComponent` | [`ai-decompose-modal.ts`](file:///c:/Users/hoang/Downloads/ProjectMgmt/frontend/projectmgmt-web/src/app/features/backlog/components/ai-decompose-modal/ai-decompose-modal.ts) |
 | **Angular Excel OpenXML Engine** | `ExcelDataService` | [`excel-data.service.ts`](file:///c:/Users/hoang/Downloads/ProjectMgmt/frontend/projectmgmt-web/src/app/core/services/excel-data.service.ts) |

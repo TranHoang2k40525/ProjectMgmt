@@ -14,6 +14,10 @@ using ProjectMgmt.Core.Security;
 
 public class SpecHubTools
 {
+    private const long MaxSingleEntryUncompressedBytes = 25L * 1024 * 1024;
+    private const long MaxTotalUncompressedBytes = 50L * 1024 * 1024;
+    private const int MaxExtractedTextLength = 500_000;
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
@@ -215,6 +219,10 @@ public class SpecHubTools
         }
 
         var sanitizedExtracted = InputGuardrail.SanitizeDocumentContent(extractedText).SanitizedText;
+        if (sanitizedExtracted.Length > MaxExtractedTextLength)
+        {
+            sanitizedExtracted = sanitizedExtracted[..MaxExtractedTextLength];
+        }
 
         var result = new
         {
@@ -291,10 +299,18 @@ public class SpecHubTools
             using var ms = new MemoryStream();
             await stream.CopyToAsync(ms, ct);
             var bytes = ms.ToArray();
+            if (bytes.Length == 0)
+            {
+                return "[Tài liệu PDF định dạng quét/hình ảnh hoặc bảo vệ mật khẩu]";
+            }
+
             var content = Encoding.ASCII.GetString(bytes);
+            var hasEmbeddedImages = content.Contains("/Subtype /Image", StringComparison.Ordinal)
+                || content.Contains("/Subtype/Image", StringComparison.Ordinal);
             var sb = new StringBuilder();
 
             var streamIdx = 0;
+            long totalDecompressed = 0;
             while ((streamIdx = content.IndexOf("stream", streamIdx, StringComparison.Ordinal)) != -1)
             {
                 var endStreamIdx = content.IndexOf("endstream", streamIdx, StringComparison.Ordinal);
@@ -310,9 +326,24 @@ public class SpecHubTools
                     using var decompStream = new MemoryStream(streamBytes);
                     using var ds = new DeflateStream(decompStream, CompressionMode.Decompress);
                     using var decompressed = new MemoryStream();
-                    await ds.CopyToAsync(decompressed, ct);
+                    var buffer = new byte[65536];
+                    int read;
+                    while ((read = await ds.ReadAsync(buffer, ct)) > 0)
+                    {
+                        totalDecompressed += read;
+                        if (decompressed.Length + read > MaxSingleEntryUncompressedBytes ||
+                            totalDecompressed > MaxTotalUncompressedBytes)
+                        {
+                            throw new InvalidOperationException("Luồng PDF giải nén vượt ngưỡng bộ nhớ an toàn.");
+                        }
+                        decompressed.Write(buffer, 0, read);
+                    }
                     var text = Encoding.UTF8.GetString(decompressed.ToArray());
                     ExtractPdfCommands(text, sb);
+                }
+                catch (InvalidOperationException)
+                {
+                    throw;
                 }
                 catch
                 {
@@ -320,11 +351,27 @@ public class SpecHubTools
                     ExtractPdfCommands(rawText, sb);
                 }
 
+                if (sb.Length >= MaxExtractedTextLength) break;
                 streamIdx = endStreamIdx + 9;
             }
 
             var result = sb.ToString().Trim();
-            return string.IsNullOrEmpty(result) ? "[Tài liệu PDF định dạng quét/hình ảnh hoặc bảo vệ mật khẩu]" : result;
+            if (string.IsNullOrEmpty(result))
+            {
+                return "[Tài liệu PDF định dạng quét/hình ảnh hoặc bảo vệ mật khẩu]";
+            }
+
+            var alnumCount = result.Count(char.IsLetterOrDigit);
+            if ((bytes.Length >= 2048 && alnumCount < 50) || hasEmbeddedImages)
+            {
+                result = $"[CẢNH BÁO TRÍCH XUẤT HÌNH ẢNH/SCAN]: Tài liệu PDF có ít văn bản khả đọc hoặc chứa hình ảnh/scan.\n{result}";
+            }
+
+            return result.Length > MaxExtractedTextLength ? result[..MaxExtractedTextLength] : result;
+        }
+        catch (InvalidOperationException ex)
+        {
+            return $"[Lỗi đọc PDF: {ex.Message}]";
         }
         catch
         {

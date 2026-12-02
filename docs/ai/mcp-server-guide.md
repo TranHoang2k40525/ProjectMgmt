@@ -1,7 +1,7 @@
 # HƯỚNG DẪN CẤU HÌNH & KẾT NỐI .NET MCP SERVER CHO AI SPRINT PLANNER
 
 ## 1. Giới thiệu tổng quan
-`ProjectMgmt.McpServer` là một máy chủ giao thức **Model Context Protocol (MCP)** chuẩn JSON-RPC 2.0 viết bằng C# (.NET 10), giao tiếp qua luồng chuẩn **Stdio**.
+Chế độ máy chủ MCP Stdio (`McpStdioServer`, kích hoạt bằng `--mcp-stdio` bên trong `ProjectMgmt.Solution`) là một máy chủ giao thức **Model Context Protocol (MCP)** chuẩn JSON-RPC 2.0 viết bằng C# (.NET 10), giao tiếp qua luồng chuẩn **Stdio** và dùng chung 100% 8 công cụ từ `IMcpToolRegistry`.
 Máy chủ này đóng vai trò cầu nối dữ liệu chuyên dụng giữa hệ thống quản lý dự án Scrum với các mô hình trí tuệ nhân tạo (LLM) như **Qwen 2.5**, **Claude 3.5 / 3.7**, **GPT-4o**.
 
 ```text
@@ -10,7 +10,7 @@ Máy chủ này đóng vai trò cầu nối dữ liệu chuyên dụng giữa h�
           ▼
 [ LLM Engine (Qwen 2.5 / Claude) ]
           │
-          ├── Gọi MCP Tools (JSON-RPC qua Stdio) ──► [ ProjectMgmt.McpServer (.NET 10) ]
+          ├── Gọi MCP Tools (JSON-RPC qua Stdio) ──► [ ProjectMgmt.Solution --mcp-stdio (.NET 10) ]
           │                                                    │
           │                                    ┌───────────────┴───────────────┐
           │                                    ▼                               ▼
@@ -50,7 +50,9 @@ Thêm vào tệp `claude_desktop_config.json` (nằm tại `%APPDATA%\Claude\cla
       "args": [
         "run",
         "--project",
-        "C:\\Users\\hoang\\Downloads\\ProjectMgmt\\ProjectMgmt.McpServer\\ProjectMgmt.McpServer.csproj"
+        "C:\\Users\\hoang\\Downloads\\ProjectMgmt\\ProjectMgmt.Solution\\ProjectMgmt.Solution.csproj",
+        "--",
+        "--mcp-stdio"
       ],
       "env": {
         "ConnectionStrings__ProjectMgmt": "Server=127.0.0.1;Port=3306;Database=projectmgmt;User=YOUR_DB_USER;Password=YOUR_DATABASE_PASSWORD;SslMode=None;AllowPublicKeyRetrieval=True;",
@@ -67,13 +69,13 @@ Thêm vào tệp `claude_desktop_config.json` (nằm tại `%APPDATA%\Claude\cla
 ### 3.2. Cấu hình với Cursor / VS Code / Roo Code
 Thêm vào cài đặt MCP server của trình soạn thảo (kèm đầy đủ biến môi trường phạm vi & API token giống mục 3.1; mọi giá trị thực tế giữ tại máy cục bộ, không commit lên Git):
 - Command: `dotnet`
-- Arguments: `["run", "--project", "C:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.McpServer/ProjectMgmt.McpServer.csproj"]`
+- Arguments: `["run", "--project", "C:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/ProjectMgmt.Solution.csproj", "--", "--mcp-stdio"]`
 - Environment (`env`): `ConnectionStrings__ProjectMgmt`, `PROJECTMGMT_MCP_USER_ID`, `PROJECTMGMT_MCP_ORG_ID`, `PROJECTMGMT_MCP_ALLOWED_PROJECTS`, `PROJECTMGMT_API_TOKEN` (khi cấu hình `PROJECTMGMT_MCP_*` hoặc `PROJECTMGMT_MCP_SERVER_API_TOKEN`, server kiểm tra fail-closed và trả JSON-RPC `-32001` nếu vượt phạm vi hoặc sai token).
 
 ### 3.3. Chạy kiểm tra trực tiếp qua dòng lệnh Stdio
 Tại thư mục gốc dự án:
 ```powershell
-dotnet run --project ProjectMgmt.McpServer\ProjectMgmt.McpServer.csproj
+dotnet run --project ProjectMgmt.Solution\ProjectMgmt.Solution.csproj -- --mcp-stdio
 ```
 Dán lệnh JSON-RPC test:
 ```json
