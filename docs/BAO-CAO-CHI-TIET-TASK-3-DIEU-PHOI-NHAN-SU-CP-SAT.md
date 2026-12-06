@@ -131,3 +131,4 @@ Trên giao diện **Backlog $\rightarrow$ Điều phối CP-SAT**, bấm nút **
 | **Unit & Integration Tests Task 3** | `dotnet test ProjectMgmt.Tests\ProjectMgmt.Tests.csproj --filter "FullyQualifiedName~CpSatSprintAllocationTests"` | **9/9 Passed**, 0 Failed (tính cả 5×3 Hand-Calc $Z^*=29325, L_{\max}^*=100$, Anti-Hallucination & RBAC `403`). |
 | **Toàn bộ Test Suite Backend** | `dotnet test ProjectMgmt.Tests\ProjectMgmt.Tests.csproj --no-build` | **2.528 Passed, 0 Failed**, 24 `*MySqlTests` Skipped (do chạy không kết nối test MySQL chuyên dụng). |
 | **Frontend Allocation Specs & Build** | `ng test --watch=false --include ...allocation...` & `ng build` | **2/2 Passed** (`allocation.service.spec.ts`, `sprint-allocation-modal.spec.ts`), **`ng build` thành công 0 lỗi TypeScript**. |
+

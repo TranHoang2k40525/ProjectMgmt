@@ -217,3 +217,4 @@ export class AllocationService {
     return this.http.post<ApplyAllocationResponseDto>(`${this.baseUrl}/projects/${projectId}/allocation/apply`, payload);
   }
 }
+

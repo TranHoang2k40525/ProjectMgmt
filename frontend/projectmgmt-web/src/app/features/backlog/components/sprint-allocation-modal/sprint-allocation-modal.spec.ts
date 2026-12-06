@@ -90,3 +90,4 @@ describe('SprintAllocationModalComponent', () => {
     expect(applyBtn.disabled).toBe(true);
   });
 });
+
