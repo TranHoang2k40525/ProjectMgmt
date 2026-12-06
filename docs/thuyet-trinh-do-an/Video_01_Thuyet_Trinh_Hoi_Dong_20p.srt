@@ -1,0 +1,1547 @@
+1
+00:00:00,350 --> 00:00:02,908
+Kính thưa Quý Thầy Cô trong Hội đồng chấm đồ án tốt nghiệp
+
+2
+00:00:03,680 --> 00:00:07,163
+Hôm nay em xin trân trọng trình bày đề tài Ứng dụng Mô hình Ngôn ngữ
+
+3
+00:00:07,163 --> 00:00:10,335
+Lớn trong phần mềm quản lý dự án với hệ thống thực nghiệm mang tên
+
+4
+00:00:10,335 --> 00:00:10,913
+ProjectMgmt
+
+5
+00:00:11,689 --> 00:00:14,710
+Trong thực tế phát triển phần mềm hiện đại theo quy trình Scrum các
+
+6
+00:00:14,710 --> 00:00:17,094
+nhóm kỹ thuật thường xuyên đối mặt với ba nút thắt lớn
+
+7
+00:00:17,869 --> 00:00:21,133
+Thứ nhất tài liệu đặc tả và biên bản họp quá dài khiến người quản lý
+
+8
+00:00:21,133 --> 00:00:24,212
+dễ bỏ sót yêu cầu hoặc tạo ra các công việc trùng lặp trên Backlog
+
+9
+00:00:24,988 --> 00:00:28,043
+Thứ hai việc xếp hạng ưu tiên công việc thường mang tính cảm tính
+
+10
+00:00:28,228 --> 00:00:31,156
+thiếu tiêu chí định lượng rõ ràng khi các mục tiêu giá trị và rủi ro
+
+11
+00:00:31,157 --> 00:00:31,793
+mâu thuẫn nhau
+
+12
+00:00:32,569 --> 00:00:35,948
+Thứ ba khi phân công nhân sự cho Sprint người quản lý rất khó cân
+
+13
+00:00:35,948 --> 00:00:39,247
+bằng đồng thời ba yếu tố kỹ năng chuyên môn tải trọng giờ làm và
+
+14
+00:00:39,247 --> 00:00:40,358
+tính liên tục ngữ cảnh
+
+15
+00:00:41,133 --> 00:00:44,606
+Để giải quyết tận gốc ba bài toán đó hệ thống ProjectMgmt được xây
+
+16
+00:00:44,606 --> 00:00:46,631
+dựng theo tư tưởng Neuro-Symbolic AI
+
+17
+00:00:47,407 --> 00:00:50,994
+Trong đó Mô hình Ngôn ngữ Lớn đóng vai trò đọc hiểu ngữ nghĩa còn
+
+18
+00:00:50,994 --> 00:00:53,437
+các quyết định định lượng và phân bổ ràng buộc cứng được giao cho
+
+19
+00:00:53,437 --> 00:00:54,779
+các bộ giải toán học chính xác
+
+20
+00:00:55,555 --> 00:00:58,633
+Trong hai mươi phút tới em sẽ lần lượt trình bày bối cảnh giải pháp
+
+21
+00:00:58,830 --> 00:01:02,511
+kiến trúc phần mềm tổng thể kiến trúc AI bảy tầng hai bài toán tối
+
+22
+00:01:02,511 --> 00:01:05,531
+ưu toán học có đối chiếu giải tay minh họa trực tiếp trên giao diện
+
+23
+00:01:05,531 --> 00:01:07,302
+hệ thống và kết quả kiểm thử toàn diện
+
+24
+00:01:08,683 --> 00:01:11,877
+Trước khi bước vào thiết kế nhóm đã khảo sát và so sánh ba hướng
+
+25
+00:01:11,877 --> 00:01:14,875
+tiếp cận kỹ thuật cho bài toán đọc tài liệu đặc tả và sinh công việc
+
+26
+00:01:14,875 --> 00:01:15,338
+tự động
+
+27
+00:01:16,110 --> 00:01:19,686
+Phương án thứ nhất là Long-Context Stuffing tức là đưa toàn bộ biên
+
+28
+00:01:19,686 --> 00:01:21,943
+bản họp và tài liệu dài vào một câu lệnh duy nhất
+
+29
+00:01:22,719 --> 00:01:25,635
+Cách này giữ được ngữ cảnh toàn cục nhưng tiêu tốn lượng token cực
+
+30
+00:01:25,635 --> 00:01:28,922
+lớn độ trễ phản hồi cao và đặc biệt dễ gặp hiệu ứng Lost in the
+
+31
+00:01:28,922 --> 00:01:32,163
+Middle khiến mô hình bỏ sót các yêu cầu quan trọng nằm ở giữa tài
+
+32
+00:01:32,163 --> 00:01:32,429
+liệu
+
+33
+00:01:33,205 --> 00:01:37,059
+Phương án thứ hai là Naive RAG tức là cắt nhỏ văn bản theo độ dài ký
+
+34
+00:01:37,059 --> 00:01:39,119
+tự cố định và tìm kiếm vector thuần túy
+
+35
+00:01:39,895 --> 00:01:42,892
+Nhược điểm chí mạng của cách này là làm đứt gãy mạch ngữ nghĩa
+
+36
+00:01:43,668 --> 00:01:47,070
+Ví dụ đoạn trên nói về tính năng đăng nhập nhưng hai trăm chữ phía
+
+37
+00:01:47,070 --> 00:01:50,797
+dưới mới bổ sung yêu cầu xác thực OTP nếu bị cắt đôi thành hai mảnh
+
+38
+00:01:50,797 --> 00:01:53,367
+rời rạc AI sẽ sinh thiếu hoặc sinh trùng nhiệm vụ
+
+39
+00:01:54,142 --> 00:01:58,783
+Do đó đề tài lựa chọn Phương án thứ ba kết hợp Agentic MCP cùng
+
+40
+00:01:58,783 --> 00:01:59,790
+Hybrid RAG
+
+41
+00:02:00,566 --> 00:02:03,876
+Hệ thống cắt đoạn theo cấu trúc đề mục ngữ nghĩa truy vấn kết hợp từ
+
+42
+00:02:03,876 --> 00:02:07,441
+khóa và vector đồng thời cho phép tác tử AI gọi trực tiếp công cụ
+
+43
+00:02:07,441 --> 00:02:10,913
+MCP để đọc Backlog hiện có trong cơ sở dữ liệu nhằm chống trùng lặp
+
+44
+00:02:10,913 --> 00:02:11,492
+ngay từ đầu
+
+45
+00:02:12,267 --> 00:02:15,277
+Quan trọng hơn mọi bài toán xếp hạng và chia việc đều được bàn giao
+
+46
+00:02:15,277 --> 00:02:18,170
+cho thuật toán toán học thay vì để mô hình ngôn ngữ tự suy đoán
+
+47
+00:02:19,558 --> 00:02:22,718
+Trên màn hình là sơ đồ kiến trúc tổng thể của hệ thống ProjectMgmt
+
+48
+00:02:22,880 --> 00:02:25,715
+được xây dựng theo phong cách Modular Monolith kết hợp Clean
+
+49
+00:02:25,715 --> 00:02:26,213
+Architecture
+
+50
+00:02:26,985 --> 00:02:30,827
+Ở tầng giao diện người dùng hệ thống sử dụng Angular phiên bản 21.2
+
+51
+00:02:30,827 --> 00:02:33,860
+theo mô hình ứng dụng trang đơn giao tiếp với máy chủ qua ba kênh
+
+52
+00:02:34,045 --> 00:02:37,946
+REST API chuẩn cho nghiệp vụ thông thường SignalR WebSocket cho đồng
+
+53
+00:02:37,946 --> 00:02:41,614
+bộ thời gian thực và Server-Sent Events qua Fetch API cho luồng suy
+
+54
+00:02:41,615 --> 00:02:42,714
+luận AI trực tuyến
+
+55
+00:02:43,490 --> 00:02:47,135
+Ở tầng lõi máy chủ viết trên nền tảng chấm NET 10 và C Sharp 13 mã
+
+56
+00:02:47,135 --> 00:02:49,126
+nguồn được chia thành ba module nghiệp vụ độc lập
+
+57
+00:02:49,902 --> 00:02:53,767
+Module thứ nhất là IdentityExperience phụ trách xác thực tổ chức và
+
+58
+00:02:53,767 --> 00:02:54,658
+phân quyền năm tầng
+
+59
+00:02:55,434 --> 00:03:00,341
+Module thứ hai là Planning quản lý dự án Sprint Backlog Kanban và
+
+60
+00:03:00,341 --> 00:03:01,406
+kho tài liệu Spec Hub
+
+61
+00:03:02,182 --> 00:03:05,469
+Module thứ ba là DeliveryIntelligence đóng gói toàn bộ năng lực AI
+
+62
+00:03:05,469 --> 00:03:11,684
+Agent Hybrid RAG tám công cụ MCP bộ xếp hạng BWM-TOPSIS bộ điều phối
+
+63
+00:03:11,684 --> 00:03:13,536
+CP-SAT và báo cáo phân tích
+
+64
+00:03:14,311 --> 00:03:17,297
+Điểm cốt lõi của kiến trúc này là ba module không bao giờ tham chiếu
+
+65
+00:03:17,297 --> 00:03:20,434
+chéo tầng dữ liệu của nhau mà giao tiếp hoàn toàn thông qua lớp hợp
+
+66
+00:03:20,434 --> 00:03:21,927
+đồng chung ProjectMgmt Contracts
+
+67
+00:03:22,702 --> 00:03:25,353
+Cách thiết kế này vừa giữ được sự đơn giản khi triển khai và giao
+
+68
+00:03:25,353 --> 00:03:28,351
+dịch nguyên tử của ứng dụng nguyên khối vừa sẵn sàng tách thành các
+
+69
+00:03:28,351 --> 00:03:31,302
+dịch vụ Microservices độc lập khi doanh nghiệp mở rộng quy mô
+
+70
+00:03:32,683 --> 00:03:35,935
+Về thiết kế cơ sở dữ liệu ProjectMgmt vận hành trên hệ quản trị
+
+71
+00:03:35,935 --> 00:03:39,454
+MySQL 8.4 với năm mươi sáu bảng lõi cùng các bảng mở rộng chuyên sâu
+
+72
+00:03:39,454 --> 00:03:43,864
+cho AI như bảng lưu đoạn văn bản RAG phiên hội thoại AI cấu hình
+
+73
+00:03:43,864 --> 00:03:47,671
+trọng số BWM tiêu chí ưu tiên và kế hoạch phân bổ Sprint
+
+74
+00:03:48,443 --> 00:03:51,615
+Thay vì gom tất cả vào một ngữ cảnh dữ liệu khổng lồ hệ thống tách
+
+75
+00:03:51,615 --> 00:03:54,878
+thành ba DbContext độc lập tương ứng với ba module tuân thủ nghiêm
+
+76
+00:03:54,878 --> 00:03:58,327
+ngặt quy tắc XMOD là không đặt khóa ngoại vật lý xuyên qua ranh giới
+
+77
+00:03:58,327 --> 00:03:58,779
+module
+
+78
+00:03:59,554 --> 00:04:03,119
+Để bảo vệ tính toàn vẹn nghiệp vụ ngay ở tầng cơ sở dữ liệu hệ thống
+
+79
+00:04:03,119 --> 00:04:04,554
+áp dụng ba kỹ thuật quan trọng
+
+80
+00:04:05,330 --> 00:04:08,652
+Thứ nhất bảng Sprint sử dụng cột ActiveGuard kết hợp ràng buộc duy
+
+81
+00:04:08,652 --> 00:04:12,147
+nhất UNIQUE ngăn chặn tuyệt đối tình huống hai luồng đồng thời cùng
+
+82
+00:04:12,147 --> 00:04:14,485
+khởi chạy hai Sprint song song trong cùng một dự án
+
+83
+00:04:15,260 --> 00:04:18,686
+Thứ hai Trigger kiểm tra chống tự tham chiếu cha-con giúp bảo vệ cây
+
+84
+00:04:18,686 --> 00:04:22,089
+công việc Epic Story và Subtask không bao giờ rơi vào vòng lặp vô
+
+85
+00:04:22,089 --> 00:04:22,413
+hạn
+
+86
+00:04:23,189 --> 00:04:26,545
+Thứ ba thứ tự kéo thả thẻ công việc trên bảng Kanban và Backlog được
+
+87
+00:04:26,545 --> 00:04:30,145
+lưu bằng trường RankOrder kiểu số thập phân chính xác cao DECIMAL 30
+
+88
+00:04:30,145 --> 00:04:30,816
+phẩy 15
+
+89
+00:04:31,591 --> 00:04:35,052
+Nhờ kỹ thuật Fractional Indexing này mỗi thao tác kéo thả chỉ cần
+
+90
+00:04:35,052 --> 00:04:37,922
+tính trung bình cộng hai vị trí lân cận và cập nhật đúng một bản ghi
+
+91
+00:04:37,922 --> 00:04:39,439
+duy nhất với độ phức tạp O 1
+
+92
+00:04:40,850 --> 00:04:43,952
+Tiếp theo là tầng xác thực bảo mật và hệ thống phân quyền theo chuẩn
+
+93
+00:04:43,952 --> 00:04:44,855
+Scrum năm tầng
+
+94
+00:04:45,626 --> 00:04:48,624
+Như quý thầy cô thấy trên ảnh chụp thực tế từ giao diện đăng nhập và
+
+95
+00:04:48,624 --> 00:04:51,448
+ma trận phân quyền toàn bộ mật khẩu người dùng được băm bằng thuật
+
+96
+00:04:51,448 --> 00:04:53,728
+toán BCrypt với hệ số công việc bằng 12
+
+97
+00:04:54,504 --> 00:04:57,536
+Các luồng xác minh tài khoản hoặc đặt lại mật khẩu sử dụng mã OTP
+
+98
+00:04:57,536 --> 00:05:02,571
+sáu chữ số được băm bằng HMAC-SHA256 hết hạn sau năm phút và tự khóa
+
+99
+00:05:02,571 --> 00:05:03,786
+nếu nhập sai quá năm lần
+
+100
+00:05:04,562 --> 00:05:08,173
+Phiên đăng nhập sử dụng Access Token chuẩn JWT có thời hạn ngắn mười
+
+101
+00:05:08,173 --> 00:05:11,610
+lăm phút kết hợp với Refresh Token ba mươi ngày có cơ chế xoay vòng
+
+102
+00:05:11,610 --> 00:05:14,585
+và tự thu hồi toàn chuỗi nếu phát hiện token cũ bị tái sử dụng trái
+
+103
+00:05:14,585 --> 00:05:14,839
+phép
+
+104
+00:05:15,615 --> 00:05:18,670
+Về phân quyền nghiệp vụ hệ thống thiết lập hệ thống thứ bậc năm tầng
+
+105
+00:05:18,670 --> 00:05:22,096
+nghiêm ngặt từ trên xuống dưới Chủ tổ chức ở cấp cao nhất tiếp đến
+
+106
+00:05:22,096 --> 00:05:25,129
+là Giám đốc dự án với định danh LeadUserId bất biến mà không bất kỳ
+
+107
+00:05:25,129 --> 00:05:29,041
+ai có quyền hạ cấp hay xóa khỏi dự án sau đó là Scrum Master đội ngũ
+
+108
+00:05:29,041 --> 00:05:32,004
+Kỹ sư phát triển và Kiểm thử cuối cùng là Khách hàng chỉ có quyền
+
+109
+00:05:32,004 --> 00:05:32,339
+xem
+
+110
+00:05:33,115 --> 00:05:36,182
+Đặc biệt nguyên tắc chống leo thang đặc quyền được đồng bộ ở cả ba
+
+111
+00:05:36,182 --> 00:05:39,145
+lớp ẩn điều khiển trên giao diện chặn truy cập tuyến đường bằng
+
+112
+00:05:39,145 --> 00:05:42,606
+guard ở Frontend và kiểm tra lại quyền hạn ở tầng API cũng như loại
+
+113
+00:05:42,606 --> 00:05:45,302
+trừ hoàn toàn Viewer khỏi bộ giải điều phối nhân sự AI
+
+114
+00:05:46,683 --> 00:05:49,935
+Về trải nghiệm quản lý dự án cốt lõi giao diện Angular của
+
+115
+00:05:49,935 --> 00:05:52,991
+ProjectMgmt cung cấp đầy đủ quy trình làm việc Scrum hiện đại từ
+
+116
+00:05:52,991 --> 00:05:56,382
+danh sách tổ chức bảng tổng quan chỉ số sức khỏe dự án đến bảng
+
+117
+00:05:56,382 --> 00:05:58,222
+Kanban trực quan đang hiển thị trên màn hình
+
+118
+00:05:58,994 --> 00:06:01,795
+Khi thành viên kéo thả thẻ công việc trên bảng Kanban hoặc thay đổi
+
+119
+00:06:01,795 --> 00:06:04,793
+trạng thái liên tục hệ thống không gửi yêu cầu song song hỗn loạn mà
+
+120
+00:06:04,793 --> 00:06:08,381
+xếp tuần tự thông qua hàng đợi ghi bằng toán tử concatMap của RxJS
+
+121
+00:06:08,554 --> 00:06:11,297
+đảm bảo thứ tự dữ liệu trên máy chủ luôn khớp tuyệt đối với trạng
+
+122
+00:06:11,297 --> 00:06:11,911
+thái hiển thị
+
+123
+00:06:12,686 --> 00:06:15,904
+Mọi sự kiện cập nhật thẻ phân công hay bình luận mới đều được đẩy
+
+124
+00:06:15,904 --> 00:06:18,705
+ngay lập tức tới các trình duyệt khác thông qua kết nối WebSocket
+
+125
+00:06:18,705 --> 00:06:21,726
+của SignalR giúp nhóm cộng tác liền mạch mà không gây phiền nhiễu
+
+126
+00:06:21,726 --> 00:06:22,941
+bởi các thông báo nổi dày đặc
+
+127
+00:06:23,716 --> 00:06:26,934
+Ngoài ra một điểm kỹ thuật rất đáng lưu ý là ở các luồng trí tuệ
+
+128
+00:06:26,934 --> 00:06:30,186
+nhân tạo Frontend không sử dụng đối tượng EventSource mặc định của
+
+129
+00:06:30,186 --> 00:06:33,022
+trình duyệt vì đối tượng này chỉ hỗ trợ phương thức GET và không gửi
+
+130
+00:06:33,022 --> 00:06:34,411
+được tiêu đề Authorization
+
+131
+00:06:35,186 --> 00:06:38,462
+Thay vào đó hệ thống tự triển khai bộ đọc luồng Server-Sent Events
+
+132
+00:06:38,462 --> 00:06:41,969
+bằng Fetch kết hợp ReadableStream cho phép gửi payload POST tải tệp
+
+133
+00:06:41,969 --> 00:06:44,411
+đặc tả và xác thực đầy đủ bằng Bearer JWT
+
+134
+00:06:45,808 --> 00:06:49,477
+Bây giờ em xin đi sâu vào trọng tâm lớn nhất của đồ án Kiến trúc Trí
+
+135
+00:06:49,477 --> 00:06:52,752
+tuệ Nhân tạo bảy tầng theo mô hình Neuro-Symbolic của ProjectMgmt
+
+136
+00:06:53,524 --> 00:06:56,695
+Thay vì gọi trực tiếp API của mô hình ngôn ngữ như một hộp đen thiếu
+
+137
+00:06:56,696 --> 00:07:00,029
+kiểm soát mỗi yêu cầu người dùng đi qua bảy lớp xử lý có thứ tự rõ
+
+138
+00:07:00,029 --> 00:07:00,307
+ràng
+
+139
+00:07:01,332 --> 00:07:04,688
+Ở tầng một là lớp bảo vệ biên kiểm tra hạn mức lưu lượng và lọc các
+
+140
+00:07:04,689 --> 00:07:06,459
+mẫu tấn công tiêm lệnh ngay từ đầu vào
+
+141
+00:07:07,231 --> 00:07:10,310
+Ở tầng hai bộ phân loại ý định xác định câu hỏi thuộc một trong mười
+
+142
+00:07:10,310 --> 00:07:13,342
+nhóm nghiệp vụ hợp lệ theo nguyên tắc mặc định từ chối nghĩa là mọi
+
+143
+00:07:13,342 --> 00:07:16,305
+câu hỏi ngoài phạm vi quản lý dự án sẽ bị chặn trước khi tiêu tốn
+
+144
+00:07:16,305 --> 00:07:17,532
+chi phí gọi mô hình lớn
+
+145
+00:07:18,560 --> 00:07:21,708
+Tầng ba quản lý trí nhớ hội thoại ba cấp độ để hiểu ngữ cảnh nhưng
+
+146
+00:07:21,708 --> 00:07:23,294
+không bị nhiễm chéo giữa các Sprint
+
+147
+00:07:24,066 --> 00:07:27,677
+Tầng bốn là kho tri thức Hybrid RAG truy xuất tài liệu đặc tả kèm mã
+
+148
+00:07:27,677 --> 00:07:28,441
+nguồn trích dẫn
+
+149
+00:07:29,216 --> 00:07:33,151
+Tầng năm là giao thức MCP với tám công cụ giúp AI đọc dữ liệu dự án
+
+150
+00:07:33,151 --> 00:07:34,413
+sống trong cơ sở dữ liệu
+
+151
+00:07:35,428 --> 00:07:39,791
+Tầng sáu là hai bộ giải toán học BWM-TOPSIS và Google OR-Tools
+
+152
+00:07:39,791 --> 00:07:42,558
+CP-SAT biến ngữ nghĩa thành kết quả định lượng tối ưu
+
+153
+00:07:43,329 --> 00:07:46,420
+Và cuối cùng tầng bảy là vùng đệm Redis tạm thời kết hợp vòng lặp
+
+154
+00:07:46,420 --> 00:07:49,869
+duyệt bởi con người AI tuyệt đối không tự ý ghi đè cơ sở dữ liệu khi
+
+155
+00:07:49,869 --> 00:07:52,160
+chưa có sự xác nhận cuối cùng của quản lý dự án
+
+156
+00:07:53,642 --> 00:07:57,612
+Đi sâu vào tầng bốn là phân hệ Spec Hub và kiến trúc Hybrid RAG giải
+
+157
+00:07:57,612 --> 00:08:01,049
+pháp cốt lõi giúp AI bám sát thực tế tài liệu dự án và triệt tiêu ảo
+
+158
+00:08:01,049 --> 00:08:01,304
+giác
+
+159
+00:08:02,326 --> 00:08:06,064
+Khi người dùng tải lên tài liệu đặc tả dạng PDF Word Markdown hay
+
+160
+00:08:06,064 --> 00:08:09,363
+ảnh chụp sơ đồ bộ trích xuất văn bản thuần C Sharp sẽ đọc nội dung
+
+161
+00:08:09,363 --> 00:08:12,615
+an toàn với giới hạn chống bom nén 30 Megabyte và tắt hoàn toàn xử
+
+162
+00:08:12,615 --> 00:08:15,057
+lý DTD để ngăn chặn lỗ hổng XXE
+
+163
+00:08:16,074 --> 00:08:19,674
+Với các tài liệu PDF dạng ảnh quét hệ thống tự động nhận diện qua
+
+164
+00:08:19,674 --> 00:08:22,810
+PdfPig kết hợp Vision OCR để không bỏ sót nội dung
+
+165
+00:08:23,582 --> 00:08:26,915
+Sau đó văn bản được cắt đoạn theo ranh giới đề mục ngữ nghĩa và dịch
+
+166
+00:08:26,915 --> 00:08:29,415
+vụ nền sẽ tự động tạo vector nhúng để lập chỉ mục
+
+167
+00:08:30,446 --> 00:08:33,559
+Điểm mạnh kiến trúc là chiến lược lưu trữ vector kép linh hoạt hệ
+
+168
+00:08:33,559 --> 00:08:36,580
+thống hỗ trợ cả Qdrant chuyên dụng lẫn bảng AiDocumentChunk trực
+
+169
+00:08:36,580 --> 00:08:40,446
+tiếp trong MySQL và luôn có phương án tìm kiếm từ khóa SQL dự phòng
+
+170
+00:08:40,446 --> 00:08:42,055
+để hệ thống không bao giờ ngừng hoạt động
+
+171
+00:08:43,066 --> 00:08:46,341
+Khi truy vấn các đoạn ngữ cảnh có độ tương đồng Cosine cao nhất được
+
+172
+00:08:46,341 --> 00:08:49,455
+đưa vào mô hình trong thẻ cô lập dữ liệu không tin cậy đồng thời gắn
+
+173
+00:08:49,455 --> 00:08:52,071
+mã trích dẫn dạng SPEC kèm số thứ tự
+
+174
+00:08:52,842 --> 00:08:56,361
+Nhờ vậy mỗi đầu việc AI sinh ra đều hiển thị rõ trích dẫn gốc từ
+
+175
+00:08:56,361 --> 00:08:59,370
+đúng trang tài liệu nào giúp quản lý đối chiếu chỉ trong vài giây
+
+176
+00:09:00,850 --> 00:09:04,901
+Nếu Hybrid RAG giúp AI đọc tài liệu tĩnh thì Giao thức Ngữ cảnh Mô
+
+177
+00:09:04,901 --> 00:09:09,149
+hình MCP ở tầng năm đóng vai trò như cổng USB-C tiêu chuẩn giúp AI
+
+178
+00:09:09,149 --> 00:09:11,301
+tương tác trực tiếp với dữ liệu sống của dự án
+
+179
+00:09:12,073 --> 00:09:15,372
+Trong ProjectMgmt toàn bộ nghiệp vụ được đóng gói gọn gàng thành tám
+
+180
+00:09:15,372 --> 00:09:18,531
+công cụ MCP thống nhất nằm chung một nguồn mã nguồn duy nhất
+
+181
+00:09:19,566 --> 00:09:23,235
+Ba công cụ đầu tiên phục vụ kho đặc tả Spec Hub gồm liệt kê tài liệu
+
+182
+00:09:23,385 --> 00:09:26,082
+đọc nội dung chi tiết và tìm kiếm ngữ nghĩa theo từ khóa
+
+183
+00:09:27,098 --> 00:09:30,663
+Năm công cụ tiếp theo phục vụ quản trị dự án gồm đọc danh sách User
+
+184
+00:09:30,663 --> 00:09:34,089
+Story đang có trong Backlog đọc cấu hình dự án và luồng trạng thái
+
+185
+00:09:34,262 --> 00:09:37,700
+tra cứu vận tốc Velocity các Sprint trước lấy năng lực và kỹ năng
+
+186
+00:09:37,700 --> 00:09:40,327
+từng lập trình viên và gọi công cụ lập kế hoạch Sprint
+
+187
+00:09:41,099 --> 00:09:43,819
+Đặc biệt hệ thống vận hành linh hoạt ở hai chế độ
+
+188
+00:09:44,830 --> 00:09:48,129
+Ở chế độ nội bộ trên ứng dụng web bộ điều phối chỉ nạp có chọn lọc
+
+189
+00:09:48,129 --> 00:09:51,416
+đúng các công cụ cần thiết cho từng ý định giúp tiết kiệm token và
+
+190
+00:09:51,416 --> 00:09:52,619
+tăng độ chính xác gọi hàm
+
+191
+00:09:53,391 --> 00:09:56,748
+Nhờ đọc được Backlog hiện tại qua công cụ MCP trước khi sinh việc
+
+192
+00:09:56,748 --> 00:09:59,722
+mới tỷ lệ sinh công việc trùng lặp giảm xuống mức tối thiểu
+
+193
+00:10:00,738 --> 00:10:04,951
+Ở chế độ thứ hai máy chủ hỗ trợ chạy chuẩn MCP Stdio qua giao thức
+
+194
+00:10:04,951 --> 00:10:10,252
+JSON-RPC 2.0 với cơ chế từ chối mặc định mã âm 32001 khi thiếu xác
+
+195
+00:10:10,252 --> 00:10:13,169
+thực cho phép các tác tử phát triển bên ngoài kết nối an toàn
+
+196
+00:10:14,642 --> 00:10:17,489
+Để minh họa cách tất cả các tầng AI phối hợp thành một tính năng
+
+197
+00:10:17,489 --> 00:10:20,626
+thực tế mời quý thầy cô theo dõi quy trình chín bước phân rã Backlog
+
+198
+00:10:20,626 --> 00:10:23,913
+tự động cùng hình ảnh giao diện Backlog và Trợ lý AI đang hoạt động
+
+199
+00:10:23,913 --> 00:10:24,468
+trên màn hình
+
+200
+00:10:25,486 --> 00:10:28,252
+Khi người quản lý yêu cầu tách một tính năng từ đặc tả thành các
+
+201
+00:10:28,252 --> 00:10:32,222
+Epic User Story và Subtask kèm tiêu chí nghiệm thu bước một kiểm tra
+
+202
+00:10:32,222 --> 00:10:35,798
+định mức sử dụng ở ngưỡng 12 yêu cầu mỗi phút và 1,5 triệu token mỗi
+
+203
+00:10:35,798 --> 00:10:36,921
+ngày trên từng tài khoản
+
+204
+00:10:37,693 --> 00:10:41,165
+Bước hai và ba lọc an toàn đầu vào phân loại ý định và gọi công cụ
+
+205
+00:10:41,165 --> 00:10:43,075
+MCP thu thập bối cảnh dự án
+
+206
+00:10:44,106 --> 00:10:47,092
+Ở bước bốn và năm máy chủ đẩy dữ liệu về giao diện qua luồng
+
+207
+00:10:47,092 --> 00:10:50,229
+Server-Sent Events tách thành hai kênh riêng biệt kênh suy luận hiển
+
+208
+00:10:50,229 --> 00:10:53,099
+thị trạng thái trực quan cho người dùng theo dõi trong khi khối cấu
+
+209
+00:10:53,099 --> 00:10:56,699
+trúc JSON được gom ngầm ở hậu trường và có bộ tự phục hồi nếu phản
+
+210
+00:10:56,699 --> 00:10:58,724
+hồi mô hình bị cắt ngang do giới hạn độ dài
+
+211
+00:10:59,750 --> 00:11:02,574
+Một cải tiến kỹ thuật rất quan trọng ở bước sáu là cơ chế
+
+212
+00:11:02,574 --> 00:11:03,616
+FallbackReason trung thực
+
+213
+00:11:04,387 --> 00:11:07,894
+Nếu mô hình AI gặp lỗi kết nối hoặc hết hạn mức hệ thống tuyệt đối
+
+214
+00:11:07,894 --> 00:11:11,089
+không tự bịa công việc mẫu giả để che giấu lỗi mà giữ nguyên phiên
+
+215
+00:11:11,089 --> 00:11:13,971
+đề xuất trước đó và hiển thị thanh thông báo rõ ràng kèm nút Thử lại
+
+216
+00:11:13,971 --> 00:11:14,642
+hoặc Dừng luồng
+
+217
+00:11:15,658 --> 00:11:18,980
+Cuối cùng ở bước bảy đến chín các công việc đề xuất được chấm điểm
+
+218
+00:11:18,980 --> 00:11:23,517
+ưu tiên BWM-TOPSIS lưu tạm trên Redis hai giờ để quản lý rà soát
+
+219
+00:11:23,702 --> 00:11:27,197
+chỉnh sửa rồi mới kiểm tra lại toàn vẹn và ghi nguyên tử vào MySQL
+
+220
+00:11:28,683 --> 00:11:31,785
+Một thách thức lớn của các trợ lý AI hội thoại dài là hiện tượng
+
+221
+00:11:31,785 --> 00:11:35,176
+phình to ngữ cảnh tốn chi phí token và trộn lẫn thông tin giữa các
+
+222
+00:11:35,176 --> 00:11:36,009
+Sprint khác nhau
+
+223
+00:11:36,781 --> 00:11:40,207
+Để giải quyết vấn đề này ProjectMgmt xây dựng kiến trúc trí nhớ ba
+
+224
+00:11:40,207 --> 00:11:42,846
+tầng kết hợp cơ chế cầu dao ngắt mạch Circuit Breaker
+
+225
+00:11:43,621 --> 00:11:46,908
+Ở tầng một là Trí nhớ làm việc mỗi phiên chỉ duy trì chỉ mục tối đa
+
+226
+00:11:46,908 --> 00:11:50,230
+mười bốn khối thông tin đánh mã mem-X sau đó chọn lọc đúng bốn khối
+
+227
+00:11:50,230 --> 00:11:53,216
+liên quan nhất kèm bộ lọc ranh giới Sprint nhằm chống nhiễm chéo ngữ
+
+228
+00:11:53,216 --> 00:11:55,844
+cảnh kết hợp cửa sổ trượt tám lượt hội thoại gần nhất
+
+229
+00:11:56,619 --> 00:11:59,744
+Ở tầng hai bản nháp phân rã công việc và trạng thái phiên được lưu
+
+230
+00:11:59,744 --> 00:12:02,522
+trên bộ nhớ đệm nóng Redis trong hai giờ để phản hồi tức thì
+
+231
+00:12:03,297 --> 00:12:06,364
+Ở tầng ba toàn bộ phiên làm việc được sao lưu bền vững xuống bảng
+
+232
+00:12:06,365 --> 00:12:09,432
+AiConversationSessions của MySQL nhờ đó khi Redis hết hạn hoặc khởi
+
+233
+00:12:09,432 --> 00:12:12,325
+động lại hệ thống vẫn hồi sinh nguyên vẹn cuộc hội thoại mà không
+
+234
+00:12:12,325 --> 00:12:12,950
+mất dữ liệu
+
+235
+00:12:13,726 --> 00:12:16,955
+Song song đó mọi dịch vụ phụ trợ bên ngoài đều được bọc bởi cầu dao
+
+236
+00:12:16,955 --> 00:12:19,802
+Circuit Breaker với ngưỡng ba lỗi liên tiếp trong sáu mươi giây
+
+237
+00:12:20,577 --> 00:12:24,316
+Nếu Redis gián đoạn hệ thống tự chuyển về bộ nhớ RAM cục bộ nếu máy
+
+238
+00:12:24,316 --> 00:12:28,332
+chủ Vector gặp sự cố hệ thống tự chuyển sang tìm kiếm SQL và nếu
+
+239
+00:12:28,332 --> 00:12:31,584
+Langfuse mất kết nối nhật ký vẫn được ghi an toàn qua Serilog
+
+240
+00:12:32,360 --> 00:12:35,172
+Nhờ vậy tính năng cốt lõi của dự án luôn sẵn sàng
+
+241
+00:12:36,558 --> 00:12:39,509
+Chuyển sang phần bốn là hai bài toán tối ưu toán học cốt lõi trong
+
+242
+00:12:39,509 --> 00:12:40,748
+hệ thống Neuro-Symbolic
+
+243
+00:12:41,520 --> 00:12:45,651
+Đầu tiên là Bài toán 1 Xếp hạng ưu tiên công việc bằng bộ đôi BWM và
+
+244
+00:12:45,652 --> 00:12:48,499
+TOPSIS thuộc nhánh Ra quyết định đa tiêu chí
+
+245
+00:12:49,274 --> 00:12:52,677
+Thay vì để AI cảm tính gán nhãn cao hay thấp hệ thống đánh giá mỗi
+
+246
+00:12:52,677 --> 00:12:56,057
+công việc dựa trên bốn tiêu chí Giá trị kinh doanh Độ cấp bách thời
+
+247
+00:12:56,057 --> 00:12:59,668
+gian Mức độ giảm rủi ro thuộc nhóm càng cao càng tốt và Độ phức tạp
+
+248
+00:12:59,668 --> 00:13:02,064
+Story Point thuộc nhóm chi phí càng thấp càng tốt
+
+249
+00:13:02,839 --> 00:13:06,288
+Ở giai đoạn một phương pháp Best-Worst Method chỉ yêu cầu quản lý
+
+250
+00:13:06,288 --> 00:13:09,888
+thực hiện đúng 2n trừ 3 phép so sánh từ tiêu chí tốt nhất và kém
+
+251
+00:13:09,888 --> 00:13:12,885
+nhất giảm mạnh khối lượng hỏi đáp so với phương pháp AHP truyền
+
+252
+00:13:12,885 --> 00:13:13,198
+thống
+
+253
+00:13:13,973 --> 00:13:16,601
+Hệ thống tự giải bài toán Quy hoạch tuyến tính bằng thuật toán Đơn
+
+254
+00:13:16,601 --> 00:13:19,737
+hình hai pha ngay trên backend C Sharp thu được bộ trọng số tối ưu
+
+255
+00:13:19,737 --> 00:13:28,580
+lần lượt là 48,75% 26,25% 17,50% và 7,50% với chỉ số nhất quán CR I
+
+256
+00:13:28,580 --> 00:13:33,105
+bằng 0,0667 nhỏ hơn ngưỡng chuẩn 0,10 nên hoàn toàn đáng tin cậy
+
+257
+00:13:33,881 --> 00:13:38,094
+Ở giai đoạn hai thuật toán TOPSIS chuẩn hóa ma trận nhân trọng số
+
+258
+00:13:38,244 --> 00:13:41,242
+xác định hai điểm lý tưởng A cộng và A trừ trong không gian bốn
+
+259
+00:13:41,242 --> 00:13:44,413
+chiều rồi tính khoảng cách hình học Euclid để suy ra điểm ưu tiên
+
+260
+00:13:44,413 --> 00:13:44,830
+cuối cùng
+
+261
+00:13:45,605 --> 00:13:48,800
+Khi đối chiếu giải tay trên bốn đầu việc mẫu kết quả máy khớp hoàn
+
+262
+00:13:48,800 --> 00:13:53,256
+toàn tới bốn chữ số thập phân DEMO-2 xếp hạng nhất với 0,7837 điểm
+
+263
+00:13:53,429 --> 00:13:56,658
+vượt trội độ ổn định thứ hạng so với phương pháp WSJF thông thường
+
+264
+00:13:58,058 --> 00:14:01,669
+Đây là hình ảnh chụp trực tiếp từ tính năng xếp hạng ưu tiên BWM và
+
+265
+00:14:01,669 --> 00:14:03,903
+TOPSIS trên hệ thống đang chạy thật
+
+266
+00:14:04,675 --> 00:14:07,140
+Quý thầy cô có thể quan sát rõ hai màn hình chính
+
+267
+00:14:07,915 --> 00:14:11,885
+Ở màn hình cấu hình trọng số BWM người quản lý chỉ cần chọn tiêu chí
+
+268
+00:14:11,885 --> 00:14:15,022
+quan trọng nhất và kém quan trọng nhất nhập thang điểm so sánh từ 1
+
+269
+00:14:15,022 --> 00:14:18,089
+đến 9 hệ thống lập tức giải quy hoạch tuyến tính và hiển thị trạng
+
+270
+00:14:18,089 --> 00:14:20,763
+thái nhất quán màu xanh đạt chuẩn 0,0667
+
+271
+00:14:21,538 --> 00:14:24,686
+Ở màn hình kiểm chứng toán học chi tiết bên cạnh thay vì chỉ trả ra
+
+272
+00:14:24,686 --> 00:14:27,858
+một danh sách sắp xếp như hộp đen ProjectMgmt trình bày đầy đủ từng
+
+273
+00:14:27,858 --> 00:14:31,908
+bảng tính trung gian từ giá trị gốc ma trận chuẩn hóa vector R ma
+
+274
+00:14:31,908 --> 00:14:35,797
+trận đã nhân trọng số V tọa độ hai điểm lý tưởng A cộng và A trừ cho
+
+275
+00:14:35,797 --> 00:14:38,888
+tới khoảng cách D cộng D trừ và điểm ưu tiên C cuối cùng
+
+276
+00:14:39,663 --> 00:14:42,429
+Nhờ tính minh bạch tuyệt đối này bất kỳ thành viên nào hay giảng
+
+277
+00:14:42,429 --> 00:14:45,334
+viên phản biện đều có thể kiểm chứng từng con số bằng phép tính tay
+
+278
+00:14:45,496 --> 00:14:49,084
+và so sánh trực tiếp độ ổn định thứ hạng vượt trội giữa TOPSIS và
+
+279
+00:14:49,084 --> 00:14:51,885
+công thức WSJF cổ điển ngay trên cùng một biểu đồ
+
+280
+00:14:53,308 --> 00:14:56,815
+Tiếp theo là Bài toán 3 Điều phối nhân sự tối ưu bằng bộ giải Google
+
+281
+00:14:56,815 --> 00:15:00,854
+OR-Tools CP-SAT đây cũng là phần nghiên cứu và cài đặt trực tiếp của
+
+282
+00:15:00,854 --> 00:15:01,514
+cá nhân em
+
+283
+00:15:02,286 --> 00:15:05,492
+Bài toán giải quyết câu hỏi cốt lõi khi lập kế hoạch Sprint làm sao
+
+284
+00:15:05,492 --> 00:15:08,327
+phân bổ tập công việc cho tập kỹ sư để vừa tối đa hóa chất lượng
+
+285
+00:15:08,327 --> 00:15:11,429
+chuyên môn vừa không ai bị quá tải cục bộ và không vi phạm bất kỳ
+
+286
+00:15:11,429 --> 00:15:12,413
+yêu cầu kỹ năng nào
+
+287
+00:15:13,189 --> 00:15:16,696
+Trước hết hệ thống xây dựng ma trận độ phù hợp W i j cho từng cặp
+
+288
+00:15:16,696 --> 00:15:20,411
+công việc và nhân sự dựa trên công thức ba thành phần 45% từ điểm ưu
+
+289
+00:15:20,411 --> 00:15:25,689
+tiên P i do BWM-TOPSIS truyền sang 35% từ độ khớp kỹ năng thực tế
+
+290
+00:15:25,689 --> 00:15:29,415
+trong cơ sở dữ liệu và 20% từ điểm liên tục ngữ cảnh lịch sử
+
+291
+00:15:30,191 --> 00:15:33,327
+Đặc biệt hàm VerifyAndNormalizeRubric sẽ đối chiếu toàn bộ mã công
+
+292
+00:15:33,327 --> 00:15:36,800
+việc lịch sử với MySQL và tự động đưa về 0 nếu phát hiện AI bịa đặt
+
+293
+00:15:37,575 --> 00:15:41,823
+Sau đó bộ giải CP-SAT tối ưu hóa hàm mục tiêu Z bằng tổng giá trị
+
+294
+00:15:41,823 --> 00:15:46,163
+phù hợp nhân 100 trừ đi hệ số phạt 50 nhân L max trong đó L max là
+
+295
+00:15:46,163 --> 00:15:49,323
+tỷ lệ tải phần trăm cao nhất trong toàn đội dưới năm ràng buộc cứng
+
+296
+00:15:49,323 --> 00:15:52,795
+tuyệt đối khớp kỹ năng bắt buộc và loại trừ Viewer mỗi việc tối đa
+
+297
+00:15:52,795 --> 00:15:55,932
+một người nhận không vượt quỹ giờ không vượt trần số đầu việc song
+
+298
+00:15:55,932 --> 00:15:57,737
+song và chặn trên bởi L max
+
+299
+00:15:58,513 --> 00:16:02,135
+Trên bộ dữ liệu chuẩn 5 việc nhân 3 lập trình viên An Bình Chi đang
+
+300
+00:16:02,135 --> 00:16:04,890
+diễn hoạt trên màn hình kết quả giải tay khớp hoàn toàn với nghiệm
+
+301
+00:16:04,890 --> 00:16:10,145
+tối ưu của CP-SAT An nhận DEMO-1 đạt 70% tải Bình nhận DEMO-2 và
+
+302
+00:16:10,145 --> 00:16:14,647
+DEMO-5 đạt 100% Chi nhận DEMO-3 và DEMO-4 đạt 100%
+
+303
+00:16:15,422 --> 00:16:21,059
+Tổng điểm đạt 343,25 giá trị mục tiêu Z sao bằng 29.325 và độ lệch
+
+304
+00:16:21,059 --> 00:16:25,017
+chuẩn tải chỉ 14,14% vượt trội rõ rệt so với thuật toán tham lam
+
+305
+00:16:25,017 --> 00:16:28,999
+Greedy chỉ đạt 309,75 điểm và cách chia ngây thơ gây quá tải tới
+
+306
+00:16:28,999 --> 00:16:30,121
+170%
+
+307
+00:16:31,517 --> 00:16:34,225
+Đây là ba màn hình chụp trực tiếp từ phân hệ điều phối nhân sự
+
+308
+00:16:34,225 --> 00:16:36,795
+CP-SAT trên giao diện web ProjectMgmt
+
+309
+00:16:37,567 --> 00:16:40,749
+Ở màn hình kiểm chứng bộ chuẩn năm việc nhân ba người toàn bộ chỉ số
+
+310
+00:16:40,749 --> 00:16:44,893
+toán học như 5 trên 5 công việc được phân bổ L max 100% độ lệch
+
+311
+00:16:44,893 --> 00:16:52,057
+chuẩn 14,14% tổng W 343,25 và giá trị Z sao 29.325 đều hiển thị sắc
+
+312
+00:16:52,057 --> 00:16:54,291
+nét cùng thanh tải trọng của An Bình và Chi
+
+313
+00:16:55,067 --> 00:16:58,226
+Chuyển sang màn hình thứ hai là Ma trận độ phù hợp mọi cặp nhân sự
+
+314
+00:16:58,226 --> 00:17:01,293
+bị chặn bởi ràng buộc kỹ năng cứng đều được tô đỏ và ghi rõ kỹ năng
+
+315
+00:17:01,293 --> 00:17:04,441
+còn thiếu trong khi ô được bộ giải chọn sẽ sáng nổi bật với chi tiết
+
+316
+00:17:04,442 --> 00:17:05,715
+phân rã ba thành phần điểm
+
+317
+00:17:06,490 --> 00:17:09,673
+Một điểm cộng khoa học rất lớn được hội đồng đánh giá cao là cơ chế
+
+318
+00:17:09,673 --> 00:17:11,398
+Giải thích Phản thực mang tên RunnerUps
+
+319
+00:17:12,173 --> 00:17:15,356
+Với từng đầu việc hệ thống không chỉ nói giao cho ai mà còn giải
+
+320
+00:17:15,356 --> 00:17:18,550
+thích rõ vì sao các ứng viên xếp sau không được chọn ví dụ do thua
+
+321
+00:17:18,550 --> 00:17:21,756
+điểm phù hợp thiếu kỹ năng bắt buộc hay sẽ đẩy tải vượt giới hạn giờ
+
+322
+00:17:22,532 --> 00:17:25,622
+Ở màn hình thứ ba thuật toán vận hành trực tiếp trên dữ liệu dự án
+
+323
+00:17:25,622 --> 00:17:29,384
+sống QLDA với đầy đủ hồ sơ kỹ năng thật cho phép quản lý kiểm tra
+
+324
+00:17:29,384 --> 00:17:31,837
+trước khi nhấn nút Áp dụng kế hoạch phân bổ vào Sprint
+
+325
+00:17:33,225 --> 00:17:36,338
+Khi đưa Mô hình Ngôn ngữ Lớn vào phần mềm doanh nghiệp bảo mật và
+
+326
+00:17:36,338 --> 00:17:38,630
+khả năng quan sát vận hành là yếu tố sống còn
+
+327
+00:17:39,402 --> 00:17:42,955
+ProjectMgmt triển khai hệ thống phòng thủ AI gồm tám lớp khép kín
+
+328
+00:17:43,731 --> 00:17:46,867
+Lớp một quét và chặn các mẫu tấn công tiêm lệnh ngay ở đầu vào người
+
+329
+00:17:46,867 --> 00:17:47,145
+dùng
+
+330
+00:17:47,920 --> 00:17:51,543
+Lớp hai bọc toàn bộ văn bản đọc từ tệp PDF hay Word trong thẻ cô lập
+
+331
+00:17:51,543 --> 00:17:54,680
+ngữ cảnh không tin cậy ngăn chặn kịch bản kẻ xấu giấu chỉ thị độc
+
+332
+00:17:54,680 --> 00:17:56,184
+hại bên trong tài liệu đặc tả
+
+333
+00:17:56,960 --> 00:18:00,444
+Lớp ba áp dụng phân loại ý định mặc định từ chối để chặn sử dụng sai
+
+334
+00:18:00,444 --> 00:18:00,837
+mục đích
+
+335
+00:18:01,613 --> 00:18:05,212
+Lớp bốn xác thực chéo mọi mã định danh từ AI với cơ sở dữ liệu thật
+
+336
+00:18:05,212 --> 00:18:06,196
+để triệt tiêu ảo giác
+
+337
+00:18:06,971 --> 00:18:10,536
+Lớp năm bảo vệ tuyệt đối khóa API và thông tin nhạy cảm tách biệt
+
+338
+00:18:10,536 --> 00:18:13,418
+cấu hình cục bộ không đưa vào mã nguồn và tự động che dấu trong nhật
+
+339
+00:18:13,418 --> 00:18:13,742
+ký
+
+340
+00:18:14,518 --> 00:18:17,724
+Lớp sáu kiểm soát chặt chi phí với hạn mức yêu cầu theo phút và trần
+
+341
+00:18:17,724 --> 00:18:18,569
+token theo ngày
+
+342
+00:18:19,344 --> 00:18:22,237
+Lớp bảy buộc mọi đề xuất phải qua xác nhận con người và kiểm định
+
+343
+00:18:22,237 --> 00:18:23,754
+lại toàn vẹn trước khi lưu trữ
+
+344
+00:18:24,529 --> 00:18:28,001
+Cuối cùng lớp tám kết nối hệ thống giám sát Langfuse ghi nhận chi
+
+345
+00:18:28,001 --> 00:18:31,277
+tiết chi phí độ trễ từng bước truy vết đồng thời toàn bộ giao diện
+
+346
+00:18:31,277 --> 00:18:34,089
+lập trình đều được chuẩn hóa tài liệu trên OpenAPI Swagger
+
+347
+00:18:35,517 --> 00:18:38,873
+Để khẳng định độ tin cậy của sản phẩm ở mức kỹ nghệ thực tế hệ thống
+
+348
+00:18:38,874 --> 00:18:40,980
+đã trải qua ba vòng kiểm thử định lượng nghiêm ngặt
+
+349
+00:18:41,752 --> 00:18:46,138
+Ở tầng máy chủ bộ kiểm thử tự động xUnit đạt 2.550 ca thành công và
+
+350
+00:18:46,138 --> 00:18:49,159
+không có ca thất bại nào bao phủ chặt chẽ từ quy tắc phân quyền năm
+
+351
+00:18:49,159 --> 00:18:52,330
+tầng giao dịch cơ sở dữ liệu cho tới kiểm chứng từng con số của bộ
+
+352
+00:18:52,330 --> 00:18:55,328
+giải BWM-TOPSIS và CP-SAT
+
+353
+00:18:56,104 --> 00:18:59,495
+Ở tầng giao diện ứng dụng Angular biên dịch sản xuất hoàn toàn sạch
+
+354
+00:18:59,495 --> 00:19:00,351
+với không lỗi biên dịch
+
+355
+00:19:01,127 --> 00:19:04,379
+Đặc biệt thay vì chỉ kiểm thử đơn vị trên mã nguồn hệ thống đã được
+
+356
+00:19:04,379 --> 00:19:07,377
+kiểm thử trực tiếp trên trình duyệt thật bằng công cụ Playwright CLI
+
+357
+00:19:07,377 --> 00:19:10,317
+với tổng cộng 1.202 kịch bản tương tác người dùng
+
+358
+00:19:11,092 --> 00:19:16,011
+Kết quả đạt 1.192 ca thành công tương ứng tỷ lệ 99,2% tuyệt đối
+
+359
+00:19:16,011 --> 00:19:19,634
+không phát sinh bất kỳ lỗi máy chủ HTTP 500 nào và ghi nhận trung
+
+360
+00:19:19,634 --> 00:19:22,701
+thực 10 điểm cần tinh chỉnh nhỏ về giao diện để tiếp tục hoàn thiện
+
+361
+00:19:23,476 --> 00:19:26,717
+Bên cạnh kiểm thử phần mềm đề tài còn thiết lập bộ năm chỉ số khoa
+
+362
+00:19:26,717 --> 00:19:29,275
+học đánh giá chất lượng sinh công việc trên tập tài liệu gán nhãn
+
+363
+00:19:29,275 --> 00:19:33,268
+chuẩn độ chính xác Precision để đo khả năng chống ảo giác độ bao phủ
+
+364
+00:19:33,268 --> 00:19:37,168
+Recall để đo khả năng chống bỏ sót chỉ số tổng hợp F1-Score điểm
+
+365
+00:19:37,168 --> 00:19:40,201
+trung thực trích dẫn Faithfulness Score và tỷ lệ trùng lặp Duplicate
+
+366
+00:19:40,201 --> 00:19:43,916
+Rate để chứng minh giá trị thực tiễn của Hybrid RAG kết hợp MCP
+
+367
+00:19:45,308 --> 00:19:48,757
+Kính thưa Quý Thầy Cô để khép lại bài trình bày em xin tóm tắt ba
+
+368
+00:19:48,757 --> 00:19:51,222
+đóng góp cốt lõi mà đề tài ProjectMgmt đã đạt được
+
+369
+00:19:51,994 --> 00:19:55,096
+Thứ nhất xây dựng thành công một nền tảng quản lý dự án Scrum hoàn
+
+370
+00:19:55,096 --> 00:19:58,267
+chỉnh theo kiến trúc Modular Monolith trên nền tảng chấm NET 10 và
+
+371
+00:19:58,267 --> 00:20:02,237
+Angular 21.2 với phân quyền năm tầng nghiêm ngặt đồng bộ thời gian
+
+372
+00:20:02,237 --> 00:20:05,617
+thực và 3.752 ca kiểm thử tự động kết hợp trình duyệt thật
+
+373
+00:20:06,392 --> 00:20:09,911
+Thứ hai hiện thực hóa thành công kiến trúc AI bảy tầng an toàn kết
+
+374
+00:20:09,911 --> 00:20:14,101
+hợp Hybrid RAG truy vết mã trích dẫn và tám công cụ MCP hai chế độ
+
+375
+00:20:14,263 --> 00:20:17,793
+giúp trợ lý AI vừa hiểu tài liệu đặc tả vừa nắm bắt trạng thái sống
+
+376
+00:20:17,793 --> 00:20:20,883
+của dự án mà vẫn đảm bảo phòng thủ tám lớp và cơ chế duyệt bởi con
+
+377
+00:20:20,883 --> 00:20:21,149
+người
+
+378
+00:20:21,925 --> 00:20:25,304
+Thứ ba chứng minh tính ưu việt của tư duy Neuro-Symbolic AI thông
+
+379
+00:20:25,304 --> 00:20:29,645
+qua việc tích hợp hai bộ giải toán học BWM-TOPSIS và Google OR-Tools
+
+380
+00:20:29,645 --> 00:20:33,603
+CP-SAT cho kết quả xếp hạng và điều phối nhân sự tối ưu minh bạch
+
+381
+00:20:33,800 --> 00:20:36,520
+giải thích được lý do và khớp hoàn toàn khi kiểm chứng giải tay
+
+382
+00:20:37,295 --> 00:20:39,980
+Trong giai đoạn phát triển tiếp theo nhóm định hướng tích hợp mô
+
+383
+00:20:39,980 --> 00:20:42,503
+hình học máy LightGBM kết hợp Vector nhúng để tự động ước lượng
+
+384
+00:20:42,503 --> 00:20:45,929
+Story Point mở rộng bài toán tối ưu đa Sprint liên hoàn và hoàn
+
+385
+00:20:45,929 --> 00:20:47,816
+thiện khả năng triển khai đám mây đa thuê bao
+
+386
+00:20:48,591 --> 00:20:51,635
+Em xin trân trọng cảm ơn Quý Thầy Cô đã lắng nghe và rất mong nhận
+
+387
+00:20:51,635 --> 00:20:54,274
+được những ý kiến đóng góp cùng câu hỏi phản biện từ Hội đồng
