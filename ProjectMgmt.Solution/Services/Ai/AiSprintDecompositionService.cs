@@ -1329,7 +1329,11 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
         }
 
         var sanitizedFeedback = InputGuardrail.Sanitize(userFeedback ?? string.Empty).SanitizedText;
-        var currentTasksJson = JsonSerializer.Serialize(proposal.Tasks);
+        // camelCase giống schema yêu cầu trả về; PascalCase làm mô hình bắt chước "Tasks" và đề xuất bị bỏ.
+        var currentTasksJson = JsonSerializer.Serialize(proposal.Tasks, new JsonSerializerOptions(JsonSerializerDefaults.Web)
+        {
+            Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+        });
         var teamCapacities = await _teamTools.GetDevCapacitiesAsync(scope, cancellationToken);
         var activeConfig = await _backlogTools.ResolveActiveConfigAsync(scope.ProjectId, cancellationToken);
         var projectDocsList = await LoadProjectDocMetasAsync(scope.ProjectId, cancellationToken);
@@ -1372,20 +1376,23 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
             Intent = "refine_proposal",
             TimestampUtc = DateTime.UtcNow
         };
-        proposal.ConversationHistory ??= [];
-        proposal.ConversationHistory.Add(userTurn);
 
+        string fallbackReason;
         try
         {
             var result = await _aiClient.GenerateAsync(prompt, scope, cancellationToken);
-            if (result.IsSuccess && !string.IsNullOrWhiteSpace(result.Content))
+            var updated = result.IsSuccess && !string.IsNullOrWhiteSpace(result.Content)
+                ? TryParseAiOutputToProposal(result.Content, proposal.SessionId, proposal.ProjectId, proposal.TargetSprintId, string.Empty, projectDocsList, activeConfig)
+                : null;
+            if (updated != null)
             {
-                var updated = ParseAiOutputToProposal(result.Content, proposal.SessionId, proposal.ProjectId, proposal.TargetSprintId, sanitizedFeedback, null, projectDocsList, activeConfig, proposal);
                 EnrichProposalWithTeamMembers(updated, teamCapacities);
                 await ApplyBwmTopsisPrioritizationAsync(updated, proposal.ProjectId, activeConfig, cancellationToken);
                 updated.Intent = "refine_proposal";
                 updated.RecommendedTarget = IsBacklogTargetRequested(sanitizedFeedback) ? "backlog" : proposal.RecommendedTarget;
                 updated.AssistantReply ??= $"Tôi đã cập nhật lại phương án theo yêu cầu \"{sanitizedFeedback}\": hiện có {updated.Tasks.Count} công việc ({updated.TotalStoryPoints} SP).";
+                proposal.ConversationHistory ??= [];
+                proposal.ConversationHistory.Add(userTurn);
                 updated.ConversationHistory = new List<AiConversationTurnDto>(proposal.ConversationHistory)
                 {
                     new()
@@ -1402,34 +1409,17 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                 };
                 return updated;
             }
+            _logger.LogWarning("[RegenerateFullProposal] Mô hình không trả JSON đề xuất hợp lệ ({Length} ký tự); giữ nguyên đề xuất cũ.", result.Content?.Length ?? 0);
+            fallbackReason = "AI trả kết quả không đọc được nên chưa chỉnh được đề xuất. Đề xuất hiện tại được giữ nguyên, hãy thử lại.";
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "[RegenerateFullProposal] Không thể sinh lại toàn bộ qua model AI, áp dụng điều chỉnh cục bộ");
+            _logger.LogWarning(ex, "[RegenerateFullProposal] Không thể sinh lại toàn bộ qua model AI; giữ nguyên đề xuất cũ.");
+            fallbackReason = "Mô hình AI đang quá tải hoặc không phản hồi nên chưa chỉnh được đề xuất. Đề xuất hiện tại được giữ nguyên, hãy thử lại sau ít giây.";
         }
 
-        proposal.SprintGoal = $"{proposal.SprintGoal} ({sanitizedFeedback})";
-        foreach (var task in proposal.Tasks)
-        {
-            task.Description = $"{task.Description}\n[Cập nhật theo yêu cầu: {sanitizedFeedback}]";
-        }
-        proposal.Intent = "refine_proposal";
-        if (IsBacklogTargetRequested(sanitizedFeedback))
-        {
-            proposal.RecommendedTarget = "backlog";
-        }
-        proposal.AssistantReply = $"Tôi đã điều chỉnh danh sách công việc theo yêu cầu: \"{sanitizedFeedback}\".";
-        proposal.ConversationHistory.Add(new AiConversationTurnDto
-        {
-            Id = $"assistant_{DateTime.UtcNow.Ticks}",
-            Role = "assistant",
-            Content = proposal.AssistantReply,
-            Intent = "refine_proposal",
-            ActionType = "none",
-            TaskCount = proposal.Tasks.Count,
-            TotalStoryPoints = proposal.TotalStoryPoints,
-            TimestampUtc = DateTime.UtcNow
-        });
+        // Không thay đề xuất người dùng đang duyệt bằng khuôn mẫu dựng sẵn: trả lại nguyên trạng kèm lý do.
+        proposal.FallbackReason = fallbackReason;
         return proposal;
     }
 
@@ -1525,6 +1515,35 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
         ProjectActiveConfig? activeConfig = null,
         AiSprintProposalDto? preserveOnFailure = null)
     {
+        var parsed = TryParseAiOutputToProposal(
+            rawJson, sessionId, projectId, targetSprintId, sourceDoc,
+            availableDocs, activeConfig, preserveOnFailure);
+        if (parsed != null)
+        {
+            return parsed;
+        }
+
+        if (preserveOnFailure != null && preserveOnFailure.Tasks.Count > 0)
+        {
+            var preserved = BuildPreservedProposalShell(sessionId, projectId, targetSprintId, preserveOnFailure);
+            preserved.AssistantReply = "Tôi chưa nhận được cấu trúc cập nhật mới từ mô hình AI nên đã giữ nguyên danh sách công việc hiện có để tránh mất dữ liệu. Bạn có thể mô tả cụ thể hơn thay đổi mong muốn hoặc nhấn chỉnh sửa trực tiếp trong bảng.";
+            return preserved;
+        }
+
+        return CreateFallbackProposal(sessionId, projectId, targetSprintId, sourceDoc, userPrompt, availableDocs, activeConfig);
+    }
+
+    /// <summary>Đọc JSON đề xuất từ mô hình (hỗ trợ cả khóa PascalCase và phục hồi JSON bị cắt ngọn); null nếu không đọc được.</summary>
+    private static AiSprintProposalDto? TryParseAiOutputToProposal(
+        string rawJson,
+        string sessionId,
+        Guid projectId,
+        Guid? targetSprintId,
+        string sourceDoc,
+        IReadOnlyList<(Guid Id, string Name)>? availableDocs = null,
+        ProjectActiveConfig? activeConfig = null,
+        AiSprintProposalDto? preserveOnFailure = null)
+    {
         const string truncationWarning = "Tài liệu có quy mô lớn nên một phần danh sách cuối đã được tự động gói gọn để đảm bảo giới hạn Token; bạn có thể yêu cầu Trợ Lý AI phân rã tiếp phần còn lại trong lượt chat kế tiếp.";
         var wasRepairedFromTruncation = false;
         try
@@ -1532,10 +1551,12 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
             if (!string.IsNullOrWhiteSpace(rawJson))
             {
                 var cleaned = ExtractJsonObject(rawJson);
+                // Mô hình có khi trả "Tasks"/"SprintGoal" (PascalCase): đọc khóa không phân biệt hoa thường và tự sửa JSON cắt ngọn.
+                var jsonOpts = new System.Text.Json.Nodes.JsonNodeOptions { PropertyNameCaseInsensitive = true };
                 System.Text.Json.Nodes.JsonNode? docNode;
                 try
                 {
-                    docNode = System.Text.Json.Nodes.JsonNode.Parse(cleaned);
+                    docNode = System.Text.Json.Nodes.JsonNode.Parse(cleaned, jsonOpts);
                 }
                 catch (JsonException)
                 {
@@ -1544,7 +1565,7 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                         throw;
                     }
                     wasRepairedFromTruncation = true;
-                    docNode = System.Text.Json.Nodes.JsonNode.Parse(repairedJson);
+                    docNode = System.Text.Json.Nodes.JsonNode.Parse(repairedJson, jsonOpts);
                 }
 
                 if (docNode is System.Text.Json.Nodes.JsonObject obj)
@@ -1845,14 +1866,7 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
             Console.WriteLine($"[AiSprintDecomposition] Lỗi bóc tách JSON đề xuất: {ex.Message}");
         }
 
-        if (preserveOnFailure != null && preserveOnFailure.Tasks.Count > 0)
-        {
-            var preserved = BuildPreservedProposalShell(sessionId, projectId, targetSprintId, preserveOnFailure);
-            preserved.AssistantReply = "Tôi chưa nhận được cấu trúc cập nhật mới từ mô hình AI nên đã giữ nguyên danh sách công việc hiện có để tránh mất dữ liệu. Bạn có thể mô tả cụ thể hơn thay đổi mong muốn hoặc nhấn chỉnh sửa trực tiếp trong bảng.";
-            return preserved;
-        }
-
-        return CreateFallbackProposal(sessionId, projectId, targetSprintId, sourceDoc, userPrompt, availableDocs, activeConfig);
+        return null;
     }
 
     /// <summary>
@@ -2352,6 +2366,7 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
             Tags = new List<string> { "#SprintPlan", "#Scrum", "#SpecHub", "#FullStack" },
             TotalStoryPoints = 13,
             TotalEstimatedHours = 40,
+            FallbackReason = "Mô hình AI không trả về kết quả dùng được (có thể đang quá tải). Đây là bản nháp dựng sẵn từ nội dung bạn gửi, chưa phải phân tích của AI.",
             Tasks = new List<ProposedTaskDto>
             {
                 new()
