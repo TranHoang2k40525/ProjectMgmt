@@ -1188,11 +1188,12 @@ Kho tài liệu đặc tả **Spec Hub** là "kho lưu trữ tri thức" của d
 
 1. `spec_hub_list_documents(projectId)`: Quét toàn bộ cây thư mục tài liệu đặc tả của dự án.
 2. `spec_hub_read_document(documentId)`: Đọc toàn văn nội dung một tài liệu đã chọn kèm tiêu chí nghiệm thu.
-3. `spec_hub_search(projectId, keyword)`: Tìm kiếm toàn văn xuyên suốt mọi tài liệu trong dự án.
+3. `spec_hub_search(projectId, keyword, topK?)`: Tìm kiếm ngữ nghĩa theo đoạn (`AiDocumentChunk` + Cosine Similarity, mặc định `topK = 5`, tối đa `20`), trả kèm tên tài liệu, đề mục, số trang và điểm tương đồng; tự động chuyển về tìm theo từ khóa khi RAG chưa cấu hình hoặc lỗi kết nối.
 
-### Cơ chế Kết hợp Vector Search (Qdrant) và Fallback:
-- Khi cấu hình `Qdrant:Enabled = true`: Hệ thống nhúng (Embed) các đoạn tài liệu thành vector 768 chiều bằng `gemini-embedding-001` và lưu trên Qdrant Vector Database để tìm kiếm theo độ tương đồng ngữ nghĩa (Cosine Similarity).
-- Khi cấu hình `Qdrant:Enabled = false`: Hệ thống tự động chuyển sang cơ chế tìm kiếm toàn văn Full-Text Search trong SQL và lọc theo từ khóa, đảm bảo hệ thống hoạt động ổn định trong mọi điều kiện triển khai.
+### Cơ chế Vector Search Kép (MySQL RAG Chunks / Qdrant) và Fallback:
+- **Lưu trữ Vector Chunk trực tiếp trong MySQL (`AiDocumentChunk` + `SpecDocumentIndexer`)**: Khi cấu hình `Rag:Enabled = true` và có khóa API Embedding/Vision, dịch vụ nền [`RagIndexingBackgroundService.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Services/Ai/Rag/RagIndexingBackgroundService.cs) tự động chia đoạn (`TextChunker`), trích xuất chữ từ PDF (`PdfPig`), ảnh (`OpenAiCompatibleVisionClient`) và lưu vector nhúng để truy vấn qua [`MySqlVectorSearchProvider.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Services/Ai/Rag/MySqlVectorSearchProvider.cs) và API [`SpecHubRagController.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Controllers/SpecHubRagController.cs) (`status`, `reindex`, `search`).
+- **Tích hợp Qdrant tùy chọn (`Qdrant:Enabled = true`)**: Khi chưa bật MySQL RAG nhưng bật Qdrant, hệ thống chuyển sang [`QdrantVectorSearchProvider.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Services/Ai/Adapters/QdrantVectorSearchProvider.cs) theo cấu hình trong [`Program.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Program.cs).
+- **Fallback Từ khóa Không Gián đoạn**: Khi cả hai vector provider chưa sẵn sàng hoặc hết thời gian chờ, [`SpecHubKeywordFallbackProvider.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Services/Ai/Adapters/SpecHubKeywordFallbackProvider.cs) tự động tìm kiếm toàn văn theo từ khóa trong SQL, đảm bảo hệ thống hoạt động ổn định trong mọi điều kiện triển khai.
 
 ### 3.1. Các Tài liệu Mẫu Chuẩn Mực trong Spec Hub:
 - [`SRS-Quan-Ly-Sprint-Va-Kanban-Realtime.md`](file:///c:/Users/hoang/Downloads/ProjectMgmt/docs/cam-nang-du-an/SRS-Quan-Ly-Sprint-Va-Kanban-Realtime.md): Bản đặc tả yêu cầu phần mềm toàn diện về quản lý Sprint, phân rã công việc tự động, bảng Kanban kéo thả thời gian thực qua SignalR và cơ chế cảnh báo quá hạn.
@@ -1273,8 +1274,9 @@ Khi AI bắt đầu suy luận, giao diện hiển thị danh sách các hành �
    - Tất cả các công cụ MCP Spec Hub (`SearchRelevantSpecsAsync`, `ReadDocumentAsync`, `GetDocumentTree`) đều thực thi xác thực phạm vi dự án `ProjectScopeGuard.Validate(scope, project.OrgId, projectId)` và chỉ truy vấn các bản ghi `ProjectDocuments.Where(d => d.ProjectId == scope.ProjectId)`. Tuyệt đối không đọc hoặc trích xuất tài liệu từ các dự án khác.
 2. **Nạp Cấu hình Thực tế Đang Áp dụng của Dự án vào Ngữ cảnh LLM (`ProjectActiveConfigResolver`)**:
    - Thay vì dùng giá trị mặc định cố định hoặc lấy trộn lẫn dữ liệu toàn cục, hệ thống gọi công cụ MCP `project_get_active_config` để nạp chính xác cấu hình đang áp dụng của dự án: quy trình `WorkflowStatuses` theo thứ tự cột `BoardColumns` kèm trạng thái khởi tạo (`IsInitial`), trạng thái hoàn tất (`IsDone`) và ma trận chuyển trạng thái `WorkflowTransitions`; bộ mức độ ưu tiên đang áp dụng (`Priorities` riêng của dự án nếu có, không trộn lẫn cấu hình mặc định `ProjectId == null`); phân loại `IssueTypes` (`Story`, `Task`, `Bug`, `Sub-task`, `Epic`) và danh sách nhãn `Labels`. Toàn bộ thông tin này được tiêm trực tiếp vào cả `SprintDecompositionSystemPrompt.md` và `SprintDecompositionUserPrompt.md`.
-3. **Bộ giải mã Resilient JSON Parser**:
-   - Hệ thống sử dụng bộ bóc tách JSON linh hoạt, chấp nhận cả mảng chuỗi lẫn mảng đối tượng của việc con (`subtasks`), chuẩn hóa Story Points theo chuỗi Fibonacci và gán thành viên theo hồ sơ kỹ năng thực tế, loại bỏ hoàn toàn việc ép khuôn mẫu hay nhét văn bản thô vào mô tả công việc.
+3. **Bộ giải mã Resilient JSON Parser & Bảo toàn Đề xuất Khi Lỗi (`FallbackReason`)**:
+   - Hệ thống sử dụng bộ bóc tách JSON linh hoạt (`PropertyNameCaseInsensitive = true` kết hợp tự sửa JSON cắt ngọn `TryRepairTruncatedJson`), chấp nhận cả khóa camelCase/PascalCase và cả mảng chuỗi lẫn mảng đối tượng của việc con (`subtasks`), chuẩn hóa Story Points theo chuỗi Fibonacci và gán thành viên theo hồ sơ kỹ năng thực tế.
+   - Khi thao tác **Làm lại toàn bộ (`RegenerateFullProposalAsync`)** gặp lỗi mô hình hoặc JSON không dùng được, hệ thống giữ nguyên hoàn toàn đề xuất hiện tại (cả trong Redis staging và lịch sử DB) và gắn `FallbackReason` để giao diện hiển thị thanh cảnh báo hổ phách (`ai-fallback-banner`) kèm nút **"Phân tích lại"** / **"Thử lại"** / **"Dừng"**.
 4. **Cơ chế Dự phòng Không Gián đoạn (Zero-Downtime Fallback)**:
    - Hệ thống ưu tiên các mô hình độ trễ thấp và chuyển đổi tự động sang các candidate models khả dụng (`gemini-3-flash-preview`, `gemini-3.1-flash-lite-preview`, `gemini-3.5-flash`, `gemini-3.6-flash`) khi phát hiện tình trạng tải cao tạm thời (HTTP 503) từ nhà cung cấp AI.
 
@@ -1284,6 +1286,10 @@ Khi AI bắt đầu suy luận, giao diện hiển thị danh sách các hành �
 
 | Thành phần | Vai trò kỹ thuật | Liên kết mã nguồn |
 | :--- | :--- | :--- |
+| **AiDocumentChunk & Rag Core** | Entity chunk vector MySQL, `TextChunker`, `VectorMath`, `DocumentChunkStore` | [`DocumentChunkStore.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Modules.DeliveryIntelligence/Infrastructure/Services/Rag/DocumentChunkStore.cs) |
+| **SpecDocumentIndexer & Background** | Lập chỉ mục tự động tài liệu Spec Hub (hỗ trợ PDF `PdfPig` & OCR Vision) | [`SpecDocumentIndexer.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Services/Ai/Rag/SpecDocumentIndexer.cs) |
+| **MySqlVectorSearchProvider** | Cung cấp tìm kiếm vector ngữ nghĩa MySQL ưu tiên khi bật `Rag:Enabled` | [`MySqlVectorSearchProvider.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Services/Ai/Rag/MySqlVectorSearchProvider.cs) |
+| **SpecHubRagController** | API `/spec-hub/rag/{status,reindex,search}` cho quản trị & tìm kiếm Spec Hub | [`SpecHubRagController.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Controllers/SpecHubRagController.cs) |
 | **AiDocumentTextExtractor** | Trích xuất toàn văn từ Word, Excel, PDF, Markdown, Text | [`AiDocumentTextExtractor.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Services/Ai/AiDocumentTextExtractor.cs#L10-L120) |
 | **SpecHubTools** | Các MCP tool tra cứu tài liệu đặc tả trong Spec Hub | [`SpecHubTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/SpecHubTools.cs#L45-L100) |
 | **ai-decompose-modal.html** | Template giao diện Drawer nội tuyến xem trước tài liệu trích dẫn | [`ai-decompose-modal.html`](file:///c:/Users/hoang/Downloads/ProjectMgmt/frontend/projectmgmt-web/src/app/features/backlog/components/ai-decompose-modal/ai-decompose-modal.html#L380-L450) |
