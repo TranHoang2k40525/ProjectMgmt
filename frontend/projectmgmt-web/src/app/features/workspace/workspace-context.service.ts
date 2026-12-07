@@ -61,6 +61,21 @@ export class WorkspaceContextService {
     if (this.currentOrg()?.id === org.id) this.currentOrg.set(org);
   }
 
+  /** Loại bỏ tổ chức khỏi state cục bộ và bộ nhớ tạm ngay sau khi xóa thành công. */
+  removeOrganization(orgId: string): void {
+    this.organizations.update(orgs => orgs.filter(item => item.id !== orgId));
+    if (this.currentOrg()?.id === orgId) {
+      this.currentOrg.set(null);
+    }
+    try {
+      if (typeof localStorage !== 'undefined' && localStorage.getItem(LAST_ORG_KEY) === orgId) {
+        localStorage.removeItem(LAST_ORG_KEY);
+      }
+    } catch {
+      /* Bỏ qua lỗi đọc/ghi localStorage. */
+    }
+  }
+
   recordVisit(kind: RecentKind, id: string): void {
     this.data.recordVisit({ kind, id }).subscribe({ error: () => undefined });
   }
