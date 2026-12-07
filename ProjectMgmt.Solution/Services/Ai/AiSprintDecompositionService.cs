@@ -1871,7 +1871,8 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                                 }
                             }
 
-                            if (taskDto.Subtasks.Count > 0 && !parentHoursClampedToCeiling)
+                            if ((taskDto.Subtasks.Count >= 2 || !explicitHours.HasValue || explicitHours.Value <= 0m)
+                                && taskDto.Subtasks.Count > 0 && !parentHoursClampedToCeiling)
                             {
                                 var subHoursSum = taskDto.Subtasks.Sum(s => s.EstimatedHours);
                                 if (subHoursSum > 0m)
