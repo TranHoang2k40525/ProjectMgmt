@@ -24,14 +24,6 @@
       <div class="toolbar-actions" aria-label="Thao tác Backlog">
         <button type="button" class="button button-secondary" (click)="exportExcel()"><span
             class="material-symbols-outlined" aria-hidden="true">download</span><span>Xuất Excel</span></button>
-        <button type="button" class="button button-secondary" data-testid="btn-bwm-topsis-ranking"
-          (click)="openPriorityRankingModal()" title="Xếp hạng ưu tiên BWM + TOPSIS"><span
-            class="material-symbols-outlined text-primary" aria-hidden="true">balance</span><span>Xếp hạng
-            TOPSIS</span></button>
-        <button type="button" class="button button-secondary" data-testid="btn-cpsat-allocation"
-          (click)="openSprintAllocationModal()" title="Điều phối nhân sự OR-Tools CP-SAT"><span
-            class="material-symbols-outlined text-primary" aria-hidden="true">groups</span><span>Điều phối
-            CP-SAT</span></button>
         @if (canUseAiAssistant()) {
         <button type="button" class="button button-secondary" data-testid="btn-ai-decompose"
           (click)="openAiDecomposeModal()"><span class="material-symbols-outlined text-primary"
@@ -318,12 +310,6 @@
                 } @else {
                 <span class="text-xs font-mono font-semibold px-1">{{ item.storyPoints }}</span>
                 }
-                @if (canEditIssue()) {
-                <button type="button" class="icon-button icon-button-small" (click)="openPoker(item, undefined, $event)"
-                  title="Planning Poker ước lượng online">
-                  <span class="material-symbols-outlined text-[15px] text-primary" aria-hidden="true">style</span>
-                </button>
-                }
               </div>
 
               <div class="cell-status no-drawer">
@@ -573,12 +559,6 @@
                 } @else {
                 <span class="text-xs font-mono font-semibold px-1">{{ item.storyPoints }}</span>
                 }
-                @if (canEditIssue()) {
-                <button type="button" class="icon-button icon-button-small" (click)="openPoker(item, undefined, $event)"
-                  title="Planning Poker ước lượng online">
-                  <span class="material-symbols-outlined text-[15px] text-primary" aria-hidden="true">style</span>
-                </button>
-                }
               </div>
 
               <div class="cell-status no-drawer">
@@ -771,12 +751,6 @@
           subtask.storyPoints }}</button>
         } @else {
         <span class="text-xs font-mono font-semibold px-1">{{ subtask.storyPoints }}</span>
-        }
-        @if (canEditIssue()) {
-        <button type="button" class="icon-button icon-button-small" (click)="openPoker(subtask, undefined, $event)"
-          title="Planning Poker ước lượng online">
-          <span class="material-symbols-outlined text-[15px] text-primary" aria-hidden="true">style</span>
-        </button>
         }
       </div>
       <div class="cell-status no-drawer">
@@ -1060,96 +1034,6 @@
   </div>
   }
 </section>
-}
-
-<!-- ========================================== -->
-<!-- 1. PLANNING POKER MODAL                     -->
-<!-- ========================================== -->
-@if (showPokerModal() && activePokerSession(); as session) {
-<div class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-  <div
-    class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl max-w-xl w-full p-6 animate-in fade-in zoom-in-95 duration-150">
-    <div class="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-      <div class="flex items-center gap-2">
-        <span class="material-symbols-outlined text-primary text-[24px]">style</span>
-        <div>
-          <h3 class="text-base font-bold text-slate-900 dark:text-white">Planning Poker Ước Lượng</h3>
-          <span class="text-xs text-slate-500 font-mono">{{ session.issueKey }}: {{ session.issueTitle }}</span>
-        </div>
-      </div>
-      <button type="button" (click)="showPokerModal.set(false)" class="text-slate-400 hover:text-slate-600">
-        <span class="material-symbols-outlined">close</span>
-      </button>
-    </div>
-
-    <!-- Voting Cards (Fibonacci) -->
-    <div class="py-5">
-      <p class="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase mb-3 text-center">Chọn lá bài Story
-        Points của bạn:</p>
-      <div class="flex flex-wrap items-center justify-center gap-3">
-        @for (pt of pokerPointsOptions; track pt) {
-        <button type="button" (click)="votePoker(pt)"
-          class="w-14 h-20 rounded-xl border-2 font-black text-lg transition-all flex flex-col items-center justify-center shadow-xs cursor-pointer hover:scale-105"
-          [class.border-primary]="myPokerVote() === pt" [class.bg-primary]="myPokerVote() === pt"
-          [class.text-white]="myPokerVote() === pt" [class.border-slate-200]="myPokerVote() !== pt"
-          [class.bg-slate-50]="myPokerVote() !== pt" [class.text-slate-800]="myPokerVote() !== pt">
-          <span>{{ pt }}</span>
-          <span class="text-[10px] font-normal opacity-70">SP</span>
-        </button>
-        }
-      </div>
-    </div>
-
-    <!-- Team Votes Display -->
-    <div class="bg-slate-50 dark:bg-slate-850 p-4 rounded-xl border border-slate-200 dark:border-slate-800 mb-5">
-      <div class="flex items-center justify-between mb-3">
-        <span class="text-xs font-bold uppercase text-slate-600 dark:text-slate-400">Các thành viên tham gia ({{
-          session.votes.length }} đã vote)</span>
-        @if (!session.isRevealed) {
-        <button type="button" (click)="revealPoker()" class="btn btn-sm btn-secondary flex items-center gap-1">
-          <span class="material-symbols-outlined text-[16px]">visibility</span>
-          <span>Lật bài</span>
-        </button>
-        }
-      </div>
-
-      <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
-        @for (vote of session.votes; track vote.userId) {
-        <div
-          class="p-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-between text-xs">
-          <span class="font-medium text-slate-700 dark:text-slate-300 truncate">{{ vote.userName || 'Thành viên'
-            }}</span>
-          @if (session.isRevealed) {
-          <span class="font-bold text-primary bg-primary/10 px-2 py-0.5 rounded">{{ vote.storyPoints }} SP</span>
-          } @else {
-          <span class="text-emerald-600 flex items-center gap-0.5" title="Đã úp bài"><span
-              class="material-symbols-outlined text-[16px]">check_circle</span> Đã vote</span>
-          }
-        </div>
-        }
-      </div>
-    </div>
-
-    <!-- Finalize Section -->
-    @if (session.isRevealed) {
-    <div class="p-3 bg-primary/5 border border-primary/20 rounded-xl mb-4 text-center">
-      <p class="text-xs font-bold text-slate-700 mb-2">Chốt Story Points chính thức:</p>
-      <div class="flex items-center justify-center gap-2">
-        @for (pt of pokerPointsOptions; track pt) {
-        <button type="button" (click)="finalizePoker(pt)"
-          class="px-2.5 py-1 rounded-lg bg-primary text-white text-xs font-bold hover:bg-primary-dark">
-          {{ pt }} SP
-        </button>
-        }
-      </div>
-    </div>
-    }
-
-    <div class="flex items-center justify-end">
-      <button type="button" (click)="showPokerModal.set(false)" class="btn btn-secondary">Đóng phòng</button>
-    </div>
-  </div>
-</div>
 }
 
 <!-- ========================================== -->
@@ -1486,18 +1370,4 @@
   [members]="projectMembers()" [epics]="epics()" [sprints]="sprints()" [canCommitSprint]="canManageSprints()"
   (closed)="showAiDecomposeModal.set(false)" (applied)="onAiProposalApplied()"
   (dataChanged)="onAiDataChanged()"></app-ai-decompose-modal>
-}
-
-@if (showPriorityRankingModal()) {
-<app-priority-ranking-modal [projectId]="projectService.currentProject().id" [sprints]="sprints()"
-  [canManageConfig]="canRankBacklog() || canManageSprints()" [canApplyRanking]="canRankBacklog() && canEditIssue()"
-  (closeModal)="showPriorityRankingModal.set(false)"
-  (rankingApplied)="onPriorityRankingApplied()"></app-priority-ranking-modal>
-}
-@if (showSprintAllocationModal()) {
-<app-sprint-allocation-modal [projectId]="projectService.currentProject().id" [sprints]="sprints()"
-  [canApplyAllocation]="canAssignIssue() && canEditIssue()"
-  [canManageParameters]="canAssignIssue() || canManageSprints() || canEditIssue()"
-  (closeModal)="showSprintAllocationModal.set(false)"
-  (allocationApplied)="onSprintAllocationApplied()"></app-sprint-allocation-modal>
 }

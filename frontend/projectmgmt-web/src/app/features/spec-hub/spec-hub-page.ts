@@ -107,13 +107,6 @@ export class SpecHubPageComponent implements OnInit {
   readonly renameItemId = signal<string | null>(null);
   readonly renameItemName = signal('');
 
-  // Modal Bóc tách Story
-  readonly isExtractModalOpen = signal(false);
-  readonly extractStoryTitle = signal('');
-  readonly extractExcerpt = signal('');
-  readonly extractStoryPoints = signal<number>(3);
-  readonly extractCriteria = signal<string[]>(['']);
-
   // Phản biện & Tab chi tiết bên phải
   readonly isSidePanelOpen = signal(false);
   readonly activeSideTab = signal<'comments' | 'stories'>('comments');
@@ -881,72 +874,12 @@ export class SpecHubPageComponent implements OnInit {
     });
   }
 
-  // --- BÓC TÁCH USER STORY SANG BACKLOG ---
+  // --- GIỮ VÙNG CHỌN VĂN BẢN ---
   onTextSelection(): void {
     const selection = window.getSelection();
     if (selection && selection.toString().trim().length > 0) {
       this.selectedHighlightText.set(selection.toString().trim());
     }
-  }
-
-  openExtractStoryModal(): void {
-    const selectionText = this.selectedHighlightText() || window.getSelection()?.toString().trim() || '';
-    this.extractExcerpt.set(selectionText);
-
-    const firstSentence = selectionText.split('\n')[0].replace(/^[#-*\s]+/, '').trim();
-    this.extractStoryTitle.set(
-      firstSentence
-        ? firstSentence.length > 80
-          ? firstSentence.slice(0, 77) + '...'
-          : firstSentence
-        : 'Người dùng muốn...'
-    );
-    this.extractStoryPoints.set(3);
-    this.extractCriteria.set(['']);
-    this.isExtractModalOpen.set(true);
-  }
-
-  closeExtractStoryModal(): void {
-    this.isExtractModalOpen.set(false);
-  }
-
-  addCriterion(): void {
-    this.extractCriteria.update(list => [...list, '']);
-  }
-
-  removeCriterion(index: number): void {
-    this.extractCriteria.update(list => list.filter((_, i) => i !== index));
-  }
-
-  updateCriterion(index: number, val: string): void {
-    this.extractCriteria.update(list => {
-      const copy = [...list];
-      copy[index] = val;
-      return copy;
-    });
-  }
-
-  submitExtractStory(): void {
-    const tab = this.currentTab();
-    const title = this.extractStoryTitle().trim();
-    if (!tab || !title) {
-      this.toastService.warning('Bóc tách Story', 'Vui lòng nhập tiêu đề cho User Story.');
-      return;
-    }
-
-    const ac = this.extractCriteria().map(c => c.trim()).filter(c => c.length > 0);
-    this.projectService
-      .extractStoryFromDoc(tab.id, title, this.extractExcerpt(), this.extractStoryPoints(), ac)
-      .subscribe({
-        next: res => {
-          this.isExtractModalOpen.set(false);
-          this.toastService.success('Bóc tách Story', `Đã tạo thành công Story ${res.issueKey}: ${res.title}`);
-          this.projectService.loadWorkspace();
-        },
-        error: () => {
-          this.toastService.error('Bóc tách Story', 'Không thể bóc tách Story từ tài liệu.');
-        }
-      });
   }
 
   // --- BÌNH LUẬN & PHẢN BIỆN ---

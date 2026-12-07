@@ -85,8 +85,8 @@ Kho tài liệu đặc tả **Spec Hub** là "kho lưu trữ tri thức" của d
 
 ## 4. Cơ chế Trích dẫn Nguồn gốc (Citation Grounding) & Trải nghiệm Người dùng
 
-Mỗi Task và Subtask do AI sinh ra bắt buộc phải có thuộc tính `documentCitations` chỉ rõ nguồn gốc xuất xứ từ tài liệu thực tế của dự án:
-- Ví dụ: `Cam-nang-ky-thuat.md - Mục Phần II: Đặc tả chức năng và quy tắc nghiệp vụ`
+Mỗi Task và Subtask do AI sinh ra chỉ đính kèm thuộc tính `documentCitations` khi trích dẫn đúng tài liệu văn bản đặc tả thực tế đã đọc từ Spec Hub (tự động lọc bỏ tệp ảnh/sơ đồ `.svg`, `.drawio`, `.png` và ưu tiên theo thứ hạng kết quả `spec_hub_search` RAG; tuyệt đối không tự bịa `"Mục Phần II"` khi mô hình không viện dẫn tệp hợp lệ):
+- Ví dụ: `Dac-Ta-He-Thong.docx - Mục 2.1: Luồng xác thực JWT và phân quyền`
 - Ví dụ: `Bản đặc tả về quản lý dự án.txt - Mục 2`
 - Ví dụ: `Ghi chú cuộc họp đã nạp - Mục 1: Yêu cầu chính`
 
@@ -117,7 +117,7 @@ sequenceDiagram
    - **Lớp 1 (Exact Match)**: Quét đệ quy toàn bộ cây thư mục để tìm tệp tin khớp chính xác tên tệp (có hoặc không có phần mở rộng như `.md`, `.txt`, `.docx`, `.xlsx`, `.pdf`). Thuật toán ngăn chặn triệt để hiện tượng tìm kiếm tham lam (greedy match) làm nhầm lẫn tệp tin gốc với các tệp tin chứa tên tương tự ở thư mục con.
    - **Lớp 2 (Partial Fallback)**: Chỉ kích hoạt khi toàn bộ cây thư mục không có tệp nào khớp chính xác, hỗ trợ tìm kiếm từ khóa nổi bật.
 2. **Ưu tiên Khớp Dòng Tiêu đề (Deep Section Heading Prioritization)**:
-   - Khi tìm kiếm đề mục (ví dụ: `Mục Phần II`), hệ thống phân tích các dòng bắt đầu bằng ký tự tiêu đề Markdown (`#`, `##`, `###`) hoặc in đậm (`**`), tách biệt hoàn toàn với các từ xuất hiện ngẫu nhiên trong nội dung văn bản.
+   - Khi tìm kiếm đề mục (ví dụ: `Mục 2.1: Luồng xác thực`), hệ thống phân tích các dòng bắt đầu bằng ký tự tiêu đề Markdown (`#`, `##`, `###`) hoặc in đậm (`**`), tách biệt hoàn toàn với các từ xuất hiện ngẫu nhiên trong nội dung văn bản.
    - Nhờ đó, đề mục `# Phần II. Đặc tả chức năng và quy tắc nghiệp vụ` luôn được ưu tiên chọn tuyệt đối, tránh cuộn nhầm lên các câu văn chứa từ tương tự ở đầu tài liệu.
 3. **Đánh dấu Trực quan & Cuộn Mượt Tọa độ Tâm (Smooth Centering & Mark Glow)**:
    - Vị trí trích dẫn được bọc thẻ đánh dấu `<mark id="spec-target-highlight" class="spec-highlight-mark">` với viền sáng vàng hổ phách và hiệu ứng phát quang động.

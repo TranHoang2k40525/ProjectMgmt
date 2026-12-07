@@ -217,27 +217,6 @@ export interface SpecFileContent {
   linkedStories?: SpecStoryLink[];
 }
 
-export interface PlanningPokerVote {
-  id: string;
-  sessionId: string;
-  userId: string;
-  userName?: string;
-  storyPoints: number;
-  votedAt: string;
-}
-
-export interface PlanningPokerSession {
-  id: string;
-  sprintId: string;
-  issueId: string;
-  issueKey?: string;
-  issueTitle?: string;
-  isRevealed: boolean;
-  finalStoryPoints?: number | null;
-  createdAt: string;
-  votes: PlanningPokerVote[];
-}
-
 export interface SprintReviewItem {
   id: string;
   issueKey: string;
@@ -1469,34 +1448,7 @@ export class ProjectManagementService {
     );
   }
 
-  // --- Scrum Ceremonies: Planning Poker, Review, Retro, Rollover ---
-  createOrGetPokerSession(sprintId: string, issueId: string): Observable<PlanningPokerSession> {
-    return this.http.post<PlanningPokerSession>(`${this.baseUrl}/sprints/${sprintId}/poker/sessions`, { issueId });
-  }
-
-  getPokerSession(sessionId: string): Observable<PlanningPokerSession> {
-    return this.http.get<PlanningPokerSession>(`${this.baseUrl}/poker/sessions/${sessionId}`);
-  }
-
-  submitPokerVote(sessionId: string, points: number): Observable<PlanningPokerVote> {
-    return this.http.post<PlanningPokerVote>(`${this.baseUrl}/poker/sessions/${sessionId}/vote`, { points });
-  }
-
-  revealPokerVotes(sessionId: string): Observable<PlanningPokerSession> {
-    return this.http.post<PlanningPokerSession>(`${this.baseUrl}/poker/sessions/${sessionId}/reveal`, {});
-  }
-
-  finalizePoker(sessionId: string, points: number): Observable<PlanningPokerSession> {
-    return this.http.post<PlanningPokerSession>(`${this.baseUrl}/poker/sessions/${sessionId}/finalize`, { points }).pipe(
-      tap(session => {
-        this.workItems.update(items => items.map(i => i.id === session.issueId ? { ...i, storyPoints: points } : i));
-        if (this.activeDrawerTask()?.id === session.issueId) {
-          this.activeDrawerTask.update(curr => curr ? { ...curr, storyPoints: points } : null);
-        }
-      })
-    );
-  }
-
+  // --- Scrum Ceremonies: Review, Retro, Rollover ---
   getSprintReviewItems(sprintId: string): Observable<SprintReviewItem[]> {
     return this.http.get<SprintReviewItem[]>(`${this.baseUrl}/sprints/${sprintId}/review-items`);
   }

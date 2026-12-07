@@ -63,7 +63,7 @@ Cho tập gồm $M$ công việc $i \in \{1, \dots, M\}$ và $N$ thành viên $j
 
 ## 3. Bộ Kiểm chứng Giải tay Chuẩn 5×3 (Đối chứng Hội đồng)
 
-Hệ thống cài sẵn bộ **Golden Hand-Calc Preset (5×3)** ngay trên Backend và nút **"Nạp mẫu Giải tay (5×3)"** trên giao diện Backlog để bất kỳ giảng viên/kiểm thử viên nào cũng có thể giải tay trên bảng trắng và đối chứng khớp 100% từng con số:
+Hệ thống cài sẵn bộ **Golden Hand-Calc Preset (5×3)** trên Backend (`CpSatSprintAllocationSolver.GetGoldenHandCalcBenchmark`) phục vụ kiểm thử tự động xUnit và đối chứng giải tay 100% từng con số (trong sản phẩm thực tế, toàn bộ thuật toán CP-SAT được gọi **tự động** ngay bên trong đường ống Trợ Lý AI, không hiển thị nút bấm thủ công trên thanh công cụ Backlog):
 
 - **Tham số:** $\alpha = 0.45$, $\beta = 0.35$, $\gamma = 0.20$, $\lambda = 50$, $K_{\max} = 4$.
 - **Nhân sự (3 người, cùng vận tốc $v_j = 2.0$ giờ/SP):**
@@ -117,6 +117,6 @@ Hệ thống cài sẵn bộ **Golden Hand-Calc Preset (5×3)** ngay trên Backe
 | **Allocation Service** | Nạp dữ liệu DB + điểm TOPSIS, tùy chọn Gemini Rubric, Redis Staging & commit MySQL | [`SprintAllocationService.cs`](../../ProjectMgmt.Solution/Services/Ai/SprintAllocationService.cs) |
 | **Allocation API** | REST Endpoints `tasks`, `members`, `solve`, `apply` với kiểm tra RBAC & chống áp dụng lặp | [`SprintAllocationController.cs`](../../ProjectMgmt.Solution/Controllers/SprintAllocationController.cs) |
 | **Allocation DTOs** | Hợp đồng JSON vào/ra API điều phối & nhật ký phản chứng | [`AllocationDtos.cs`](../../ProjectMgmt.Solution/Dtos/Ai/AllocationDtos.cs) |
-| **Unit Tests** | 9 ca kiểm thử xUnit đối chứng 5×3, Min-Max, Oversubscribed, Viewer/Skill, Chống bịa ID, Redis & RBAC | [`CpSatSprintAllocationTests.cs`](../../ProjectMgmt.Tests/Services/CpSatSprintAllocationTests.cs) |
-| **Frontend Service & Spec** | Client Angular & kiểm thử Vitest cho `/allocation/*` | [`allocation.service.ts`](../../frontend/projectmgmt-web/src/app/core/services/allocation.service.ts) |
-| **Allocation Modal UI** | Modal 2 tab trên Backlog: Bảng điều phối CP-SAT, thanh tải, Counterfactual & Bảng giải tay 5×3 | [`sprint-allocation-modal.ts`](../../frontend/projectmgmt-web/src/app/features/backlog/components/sprint-allocation-modal/sprint-allocation-modal.ts) |
+| **Unit Tests** | Bộ kiểm thử xUnit đối chứng 5×3, Min-Max, Oversubscribed, Viewer/Skill, Chống bịa ID, Redis, RBAC & tích hợp trong Trợ Lý AI | [`CpSatSprintAllocationTests.cs`](../../ProjectMgmt.Tests/Services/CpSatSprintAllocationTests.cs) |
+| **AI Pipeline Integration** | Gọi tự động `ApplyCpSatTeamAllocation` sau `ApplyBwmTopsisPrioritizationAsync` cho từng Story/Subtask BE-FE-QA | [`AiSprintDecompositionService.cs`](../../ProjectMgmt.Solution/Services/Ai/AiSprintDecompositionService.cs) |
+| **Frontend Service & Spec** | Client Angular & kiểm thử Vitest cho `/allocation/*` (nút kích hoạt thủ công trên thanh công cụ Backlog đã gỡ bỏ) | [`allocation.service.ts`](../../frontend/projectmgmt-web/src/app/core/services/allocation.service.ts) |

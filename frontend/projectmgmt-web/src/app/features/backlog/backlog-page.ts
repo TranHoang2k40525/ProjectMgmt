@@ -12,7 +12,6 @@ import {
   WorkItem,
   Sprint,
   SprintMessage,
-  PlanningPokerSession,
   SprintCloseSummary,
   SprintReviewItem,
   SprintRetrospectiveCard
@@ -25,13 +24,11 @@ import { ContextMenuComponent, ContextMenuItemAction } from '../../shared/compon
 
 import { NoProjectStateComponent } from '../../shared/components/no-project-state/no-project-state.component';
 import { AiDecomposeModalComponent } from './components/ai-decompose-modal/ai-decompose-modal';
-import { PriorityRankingModalComponent } from './components/priority-ranking-modal/priority-ranking-modal';
-import { SprintAllocationModalComponent } from './components/sprint-allocation-modal/sprint-allocation-modal';
 
 @Component({
   selector: 'app-backlog-page',
   standalone: true,
-  imports: [CommonModule, FormsModule, OverlayModule, DragDropModule, ContextMenuComponent, NoProjectStateComponent, AiDecomposeModalComponent, PriorityRankingModalComponent, SprintAllocationModalComponent],
+  imports: [CommonModule, FormsModule, OverlayModule, DragDropModule, ContextMenuComponent, NoProjectStateComponent, AiDecomposeModalComponent],
   templateUrl: './backlog-page.html',
   styleUrl: './backlog-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -91,35 +88,15 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
   newEpicName = '';
   newEpicColor = 'purple';
 
-  // AI Decompose & Prioritization Modal State
+  // AI Decompose Modal State
   showAiDecomposeModal = signal<boolean>(false);
-  showPriorityRankingModal = signal<boolean>(false);
-  showSprintAllocationModal = signal<boolean>(false);
 
   openAiDecomposeModal(): void {
     this.showAiDecomposeModal.set(true);
   }
 
-  openPriorityRankingModal(): void {
-    this.showPriorityRankingModal.set(true);
-  }
-
-  openSprintAllocationModal(): void {
-    this.showSprintAllocationModal.set(true);
-  }
-
   onAiProposalApplied(): void {
     this.showAiDecomposeModal.set(false);
-    this.onAiDataChanged();
-  }
-
-  onPriorityRankingApplied(): void {
-    this.showPriorityRankingModal.set(false);
-    this.onAiDataChanged();
-  }
-
-  onSprintAllocationApplied(): void {
-    this.showSprintAllocationModal.set(false);
     this.onAiDataChanged();
   }
 
@@ -647,72 +624,6 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
 
   isItemReady(item: WorkItem): boolean {
     return (item.storyPoints > 0) && !!item.description?.trim() && !item.isBlocked;
-  }
-
-  // --- Scrum Ceremonies: Planning Poker ---
-  readonly showPokerModal = signal<boolean>(false);
-  readonly activePokerSession = signal<PlanningPokerSession | null>(null);
-  readonly myPokerVote = signal<number | null>(null);
-  readonly pokerPointsOptions = [1, 2, 3, 5, 8, 13, 21];
-
-  openPoker(item: WorkItem, sprintId?: string, event?: Event): void {
-    if (event) event.stopPropagation();
-    const targetSprintId = sprintId || item.sprintId || this.sprints().find(s => s.status === 'active')?.id || this.sprints()[0]?.id;
-    if (!targetSprintId) {
-      this.toastService.warning('Chưa có Sprint', 'Cần có ít nhất một Sprint để mở phòng Planning Poker.');
-      return;
-    }
-    this.projectService.createOrGetPokerSession(targetSprintId, item.id).subscribe({
-      next: (session) => {
-        this.activePokerSession.set(session);
-        this.myPokerVote.set(null);
-        this.showPokerModal.set(true);
-      },
-      error: (err) => this.toastService.error('Lỗi', apiErrorMessage(err, 'Không thể mở phòng Planning Poker.'))
-    });
-  }
-
-  votePoker(points: number): void {
-    const session = this.activePokerSession();
-    if (!session) return;
-    this.myPokerVote.set(points);
-    this.projectService.submitPokerVote(session.id, points).subscribe({
-      next: () => {
-        this.toastService.success('Đã Bỏ Phiếu', `Bạn đã chọn ${points} Story Points.`);
-        this.reloadPokerSession(session.id);
-      },
-      error: (err) => this.toastService.error('Lỗi', apiErrorMessage(err, 'Không thể gửi phiếu bầu.'))
-    });
-  }
-
-  revealPoker(): void {
-    const session = this.activePokerSession();
-    if (!session) return;
-    this.projectService.revealPokerVotes(session.id).subscribe({
-      next: (revealed) => {
-        this.activePokerSession.set(revealed);
-        this.toastService.info('Lật Bài', 'Tất cả phiếu bầu đã được công khai.');
-      },
-      error: (err) => this.toastService.error('Lỗi', apiErrorMessage(err, 'Không thể lật bài.'))
-    });
-  }
-
-  finalizePoker(points: number): void {
-    const session = this.activePokerSession();
-    if (!session) return;
-    this.projectService.finalizePoker(session.id, points).subscribe({
-      next: () => {
-        this.showPokerModal.set(false);
-        this.toastService.success('Chốt Điểm', `Đã áp dụng ${points} SP cho ${session.issueKey || 'công việc'}.`);
-      },
-      error: (err) => this.toastService.error('Lỗi', apiErrorMessage(err, 'Không thể chốt điểm.'))
-    });
-  }
-
-  reloadPokerSession(sessionId: string): void {
-    this.projectService.getPokerSession(sessionId).subscribe({
-      next: (s) => this.activePokerSession.set(s)
-    });
   }
 
   // --- Scrum Ceremonies: Complete Sprint Rollover Wizard ---

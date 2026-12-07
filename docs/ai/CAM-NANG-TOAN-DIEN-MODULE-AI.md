@@ -100,7 +100,7 @@ flowchart TD
 7. [**Chuyên đề 7: Bài toán Xếp hạng Ưu tiên Đa tiêu chí (BWM + TOPSIS)**](./07-xep-hang-uu-tien-bwm-topsis.md)
    - Mô hình Ra quyết định Đa tiêu chí (MCDM) giải trọng số BWM bằng Two-Phase Simplex (`CR^I <= 0.10`) và xếp hạng khoảng cách hình học 6 bước TOPSIS cho 4 tiêu chí Scrum chuẩn (`BusinessValue`, `TimeCriticality`, `RiskReduction`, `StoryPoints`).
    - Chứng minh ổn định thứ hạng trước nhiễu ước lượng Story Points (Kendall's $\tau = 1.0$) so với Baseline WSJF và đối chứng bài giải tay.
-   - Tích hợp tự động vào đường ống đề xuất Sprint của Trợ Lý AI và giao diện Bảng Xếp hạng TOPSIS trên Backlog.
+   - Chạy tự động hoàn toàn bên trong đường ống đề xuất của **Trợ Lý AI** (kết nối liền mạch sang CP-SAT; nút bấm thủ công trên thanh công cụ Backlog đã gỡ bỏ).
 
 8. [**Chuyên đề 8: Bài toán Điều phối Nhân sự Tối ưu Sprint (OR-Tools CP-SAT)**](./08-dieu-phoi-nhan-su-cpsat.md)
    - Mô hình Vận trù học (Operations Research) sử dụng `Google.OrTools.Sat` giải tối ưu toàn cục biến nhị phân $x_{i,j} \in \{0, 1\}$, cân bằng tải đỉnh Min-Max $L_{\max}$ với 0% vi phạm ràng buộc cứng.
@@ -145,7 +145,7 @@ flowchart TD
 | **CpSatSprintAllocationSolver** | Bộ giải Vận trù học OR-Tools CP-SAT: 5 ràng buộc cứng, Min-Max $L_{\max}$, phản chứng Counterfactual & mẫu Giải tay 5×3 | [`CpSatSprintAllocationSolver.cs`](../../ProjectMgmt.Modules.Planning/Application/Allocation/CpSatSprintAllocationSolver.cs) |
 | **GroundedSuitabilityScorer** | Động cơ chấm Skill Cosine đa bí danh, chặn `Viewer` & kiểm chứng `MatchedTaskId` chống ảo giác ngữ cảnh | [`GroundedSuitabilityScorer.cs`](../../ProjectMgmt.Modules.Planning/Application/Allocation/GroundedSuitabilityScorer.cs) |
 | **SprintAllocationService & Controller** | Dịch vụ điều phối nhân sự kết hợp điểm TOPSIS, Redis Staging (`alloc_*`), commit MySQL telemetry & API RBAC | [`SprintAllocationController.cs`](../../ProjectMgmt.Solution/Controllers/SprintAllocationController.cs) |
-| **SprintAllocationModalComponent** | Giao diện Backlog 2 tab hiển thị tải Trước→Sau, Counterfactual Runner-ups, bảng đối chứng Baseline & bộ Giải tay 5×3 | [`sprint-allocation-modal.ts`](../../frontend/projectmgmt-web/src/app/features/backlog/components/sprint-allocation-modal/sprint-allocation-modal.ts) |
+| **Trợ Lý AI (`AiSprintDecompositionService`)** | Gọi tự động BWM-TOPSIS ($P_i$) $\rightarrow$ OR-Tools CP-SAT phân công từng Story/Subtask BE-FE-QA, tách Story đơn trách nhiệm & ước lượng giờ phi tuyến | [`AiSprintDecompositionService.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Services/Ai/AiSprintDecompositionService.cs) |
 
 
 
@@ -1203,8 +1203,8 @@ Kho tài liệu đặc tả **Spec Hub** là "kho lưu trữ tri thức" của d
 
 ## 4. Cơ chế Trích dẫn Nguồn gốc (Citation Grounding) & Trải nghiệm Người dùng
 
-Mỗi Task và Subtask do AI sinh ra bắt buộc phải có thuộc tính `documentCitations` chỉ rõ nguồn gốc xuất xứ từ tài liệu thực tế của dự án:
-- Ví dụ: `Cam-nang-ky-thuat.md - Mục Phần II: Đặc tả chức năng và quy tắc nghiệp vụ`
+Mỗi Task và Subtask do AI sinh ra chỉ đính kèm thuộc tính `documentCitations` khi trích dẫn đúng tài liệu văn bản đặc tả thực tế từ Spec Hub (tự động lọc bỏ `.svg`/`.drawio`/ảnh, ưu tiên đúng kết quả `spec_hub_search` RAG và không tự bịa `"Mục Phần II"`):
+- Ví dụ: `Dac-Ta-He-Thong.docx - Mục 2.1: Luồng xác thực JWT và phân quyền`
 - Ví dụ: `Bản đặc tả về quản lý dự án.txt - Mục 2`
 - Ví dụ: `Ghi chú cuộc họp đã nạp - Mục 1: Yêu cầu chính`
 
@@ -1235,7 +1235,7 @@ sequenceDiagram
    - **Lớp 1 (Exact Match)**: Quét đệ quy toàn bộ cây thư mục để tìm tệp tin khớp chính xác tên tệp (có hoặc không có phần mở rộng như `.md`, `.txt`, `.docx`, `.xlsx`, `.pdf`). Thuật toán ngăn chặn triệt để hiện tượng tìm kiếm tham lam (greedy match) làm nhầm lẫn tệp tin gốc với các tệp tin chứa tên tương tự ở thư mục con.
    - **Lớp 2 (Partial Fallback)**: Chỉ kích hoạt khi toàn bộ cây thư mục không có tệp nào khớp chính xác, hỗ trợ tìm kiếm từ khóa nổi bật.
 2. **Ưu tiên Khớp Dòng Tiêu đề (Deep Section Heading Prioritization)**:
-   - Khi tìm kiếm đề mục (ví dụ: `Mục Phần II`), hệ thống phân tích các dòng bắt đầu bằng ký tự tiêu đề Markdown (`#`, `##`, `###`) hoặc in đậm (`**`), tách biệt hoàn toàn với các từ xuất hiện ngẫu nhiên trong nội dung văn bản.
+   - Khi tìm kiếm đề mục (ví dụ: `Mục 2.1: Luồng xác thực`), hệ thống phân tích các dòng bắt đầu bằng ký tự tiêu đề Markdown (`#`, `##`, `###`) hoặc in đậm (`**`), tách biệt hoàn toàn với các từ xuất hiện ngẫu nhiên trong nội dung văn bản.
    - Nhờ đó, đề mục `# Phần II. Đặc tả chức năng và quy tắc nghiệp vụ` luôn được ưu tiên chọn tuyệt đối, tránh cuộn nhầm lên các câu văn chứa từ tương tự ở đầu tài liệu.
 3. **Đánh dấu Trực quan & Cuộn Mượt Tọa độ Tâm (Smooth Centering & Mark Glow)**:
    - Vị trí trích dẫn được bọc thẻ đánh dấu `<mark id="spec-target-highlight" class="spec-highlight-mark">` với viền sáng vàng hổ phách và hiệu ứng phát quang động.
@@ -1961,7 +1961,7 @@ flowchart TD
 
 - **Tích hợp AI Agent**: Prompt phân rã Sprint yêu cầu sinh `rawBusinessValue`, `rawTimeCriticality`, `rawRiskReduction` theo thang Fibonacci; dịch vụ phân rã tự động nạp trọng số BWM dự án, chấm điểm TOPSIS, sắp xếp thứ tự đề xuất và hiển thị `BWM CR` cùng `#rank · P_i` trong Bảng đề xuất AI.
 - **Lưu trữ & Áp dụng DB có kiểm soát RBAC**: Hai bảng `ProjectBwmConfig` và `IssuePriorityCriteria` trong MySQL lưu bền vững cấu hình và tiêu chí từng issue; `PUT /api/projects/{id}/prioritization/config` yêu cầu `backlog.rank || project.settings.manage || sprint.create`; `POST /api/projects/{id}/prioritization/apply` bắt buộc `backlog.rank && issue.update` và cập nhật cả `PriorityId` lẫn thứ tự kéo-thả `Position` (`1000m` step).
-- **Giao diện Xếp hạng TOPSIS trên Backlog**: Cung cấp bộ 3 tab **Bảng Xếp hạng & Độ ổn định TOPSIS**, **Cấu hình trọng số BWM (slider + đồng hồ $CR^I$)**, **Nút Nạp mẫu Giải tay đối chứng** và bảng **Chi tiết giải tay ($||C_j||, r_{ij}, v_{ij}, A^+, A^-$)**.
+- **Thực thi Tự động trong Trợ Lý AI**: Toàn bộ thuật toán BWM-TOPSIS được gọi tự động sau bước phân rã của Trợ Lý AI (`ApplyBwmTopsisPrioritizationAsync`) để gán `TopsisPriorityScore` ($P_i$) và `TopsisRank` trước khi đưa sang OR-Tools CP-SAT; nút kích hoạt thủ công trên thanh công cụ Backlog đã gỡ bỏ khỏi giao diện người dùng.
 
 ---
 
@@ -2061,9 +2061,8 @@ flowchart TD
 | **Bộ Giải LP Trọng Số BWM & TOPSIS** | `BwmWeightSolver` & `TopsisTaskRanker` | [`BwmWeightSolver.cs`](../../ProjectMgmt.Modules.Planning/Application/Prioritization/BwmWeightSolver.cs) |
 | **Dịch Vụ & API Xếp Hạng Ưu Tiên** | `ProjectPrioritizationService` & `PrioritizationController` | [`PrioritizationController.cs`](../../ProjectMgmt.Solution/Controllers/PrioritizationController.cs) |
 | **Kiểm Thử Đơn Vị BWM + TOPSIS** | `BwmTopsisPrioritizationTests` | [`BwmTopsisPrioritizationTests.cs`](../../ProjectMgmt.Tests/Services/BwmTopsisPrioritizationTests.cs) |
-| **Giao Diện & Client Xếp Hạng TOPSIS** | `PriorityRankingModalComponent` & `PrioritizationService` | [`priority-ranking-modal.ts`](../../frontend/projectmgmt-web/src/app/features/backlog/components/priority-ranking-modal/priority-ranking-modal.ts) |
+| **Client Dịch Vụ Xếp Hạng TOPSIS** | `PrioritizationService` (API client cấu hình BWM & TOPSIS) | [`prioritization.service.ts`](../../frontend/projectmgmt-web/src/app/core/services/prioritization.service.ts) |
 | **Hợp đồng & Chấm Điểm Phù Hợp CP-SAT** | `AllocationContracts` & `GroundedSuitabilityScorer` | [`AllocationContracts.cs`](../../ProjectMgmt.Modules.Planning/Domain/Allocation/AllocationContracts.cs) |
-| **Bộ Giải Tối Ưu Tổ Hợp CP-SAT** | `CpSatSprintAllocationSolver` | [`CpSatSprintAllocationSolver.cs`](../../ProjectMgmt.Modules.Planning/Application/Allocation/CpSatSprintAllocationSolver.cs) |
+| **Bộ Giải Tối Ưu Tổ Hợp CP-SAT** | `CpSatSprintAllocationSolver` (tích hợp tự động trong `AiSprintDecompositionService`) | [`CpSatSprintAllocationSolver.cs`](../../ProjectMgmt.Modules.Planning/Application/Allocation/CpSatSprintAllocationSolver.cs) |
 | **Dịch Vụ & API Điều Phối Nhân Sự** | `SprintAllocationService` & `SprintAllocationController` | [`SprintAllocationController.cs`](../../ProjectMgmt.Solution/Controllers/SprintAllocationController.cs) |
-| **Kiểm Thử Đơn Vị & Tích Hợp CP-SAT** | `CpSatSprintAllocationTests` | [`CpSatSprintAllocationTests.cs`](../../ProjectMgmt.Tests/Services/CpSatSprintAllocationTests.cs) |
-| **Giao Diện & Client Điều Phối CP-SAT** | `SprintAllocationModalComponent` & `AllocationService` | [`sprint-allocation-modal.ts`](../../frontend/projectmgmt-web/src/app/features/backlog/components/sprint-allocation-modal/sprint-allocation-modal.ts) |
+| **Kiểm Thử Đơn Vị & Tích Hợp CP-SAT** | `CpSatSprintAllocationTests` & `AiDecompositionAndRegenerationMatrixTests` | [`CpSatSprintAllocationTests.cs`](../../ProjectMgmt.Tests/Services/CpSatSprintAllocationTests.cs) |

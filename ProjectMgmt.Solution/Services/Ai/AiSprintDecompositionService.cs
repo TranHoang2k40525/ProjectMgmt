@@ -4,7 +4,9 @@ using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Planning.Application.Allocation;
 using Planning.Application.Prioritization;
+using Planning.Domain.Allocation;
 using Planning.Domain.Prioritization;
 using Planning.Infrastructure;
 using ProjectMgmt.Core.Ai;
@@ -59,6 +61,7 @@ public class AiSprintDecompositionService : IAiSprintDecompositionService
     private readonly IBwmWeightSolver _bwmSolver;
     private readonly ITopsisTaskRanker _topsisRanker;
     private readonly IProjectPrioritizationService? _prioritizationService;
+    private readonly ICpSatSprintAllocationSolver _cpSatSolver;
 
     public AiSprintDecompositionService(
         IAiModelClient aiClient,
@@ -73,7 +76,8 @@ public class AiSprintDecompositionService : IAiSprintDecompositionService
         ILogger<AiSprintDecompositionService> logger,
         IBwmWeightSolver? bwmSolver = null,
         ITopsisTaskRanker? topsisRanker = null,
-        IProjectPrioritizationService? prioritizationService = null)
+        IProjectPrioritizationService? prioritizationService = null,
+        ICpSatSprintAllocationSolver? cpSatSolver = null)
     {
         _aiClient = aiClient;
         _vectorSearch = vectorSearch;
@@ -88,6 +92,7 @@ public class AiSprintDecompositionService : IAiSprintDecompositionService
         _bwmSolver = bwmSolver ?? new BwmWeightSolver();
         _topsisRanker = topsisRanker ?? new TopsisTaskRanker(_bwmSolver);
         _prioritizationService = prioritizationService;
+        _cpSatSolver = cpSatSolver ?? new CpSatSprintAllocationSolver(new GroundedSuitabilityScorer());
     }
 
     public async Task ExecutePipelineAsync(
@@ -808,10 +813,46 @@ public class AiSprintDecompositionService : IAiSprintDecompositionService
 
             try
             {
+                var ragRankByDocId = new Dictionary<Guid, int>();
+                if (!string.IsNullOrWhiteSpace(relevantDocs) && !relevantDocs.Contains("\"error\"", StringComparison.OrdinalIgnoreCase))
+                {
+                    try
+                    {
+                        using var ragJson = JsonDocument.Parse(relevantDocs);
+                        IEnumerable<JsonElement>? hitElements = ragJson.RootElement.ValueKind switch
+                        {
+                            JsonValueKind.Array => ragJson.RootElement.EnumerateArray(),
+                            JsonValueKind.Object when ragJson.RootElement.TryGetProperty("results", out var resArr) && resArr.ValueKind == JsonValueKind.Array => resArr.EnumerateArray(),
+                            JsonValueKind.Object when ragJson.RootElement.TryGetProperty("Results", out var resArrCap) && resArrCap.ValueKind == JsonValueKind.Array => resArrCap.EnumerateArray(),
+                            JsonValueKind.Object when ragJson.RootElement.TryGetProperty("Matches", out var matchArr) && matchArr.ValueKind == JsonValueKind.Array => matchArr.EnumerateArray(),
+                            JsonValueKind.Object when ragJson.RootElement.TryGetProperty("matches", out var matchArrLow) && matchArrLow.ValueKind == JsonValueKind.Array => matchArrLow.EnumerateArray(),
+                            _ => null
+                        };
+                        if (hitElements != null)
+                        {
+                            var idx = 0;
+                            foreach (var hit in hitElements)
+                            {
+                                if ((hit.TryGetProperty("Id", out var idProp) || hit.TryGetProperty("id", out idProp) ||
+                                     hit.TryGetProperty("DocumentId", out idProp) || hit.TryGetProperty("documentId", out idProp)) &&
+                                    Guid.TryParse(idProp.GetString(), out var matchedId) &&
+                                    !ragRankByDocId.ContainsKey(matchedId))
+                                {
+                                    ragRankByDocId[matchedId] = idx++;
+                                }
+                            }
+                        }
+                    }
+                    catch
+                    {
+                        // Ignore malformed RAG search JSON
+                    }
+                }
+
                 var rawDocs = await _planningDb.ProjectDocuments.AsNoTracking()
                     .Where(d => d.ProjectId == scope.ProjectId && !d.IsDirectory)
                     .OrderByDescending(d => d.UpdatedAt)
-                    .Take(12)
+                    .Take(40)
                     .Select(d => new { d.Id, Name = string.IsNullOrEmpty(d.Name) ? d.Title : d.Name, d.Extension })
                     .ToListAsync(cancellationToken);
 
@@ -821,12 +862,10 @@ public class AiSprintDecompositionService : IAiSprintDecompositionService
                     .ToArray();
 
                 var allTextDocs = rawDocs
-                    .Where(d =>
-                    {
-                        var ext = (d.Extension ?? string.Empty).ToLowerInvariant();
-                        return ext is not (".png" or ".jpg" or ".jpeg" or ".gif" or ".webp");
-                    })
-                    .OrderByDescending(d => queryTerms.Count(qt => d.Name.Contains(qt, StringComparison.OrdinalIgnoreCase)))
+                    .Where(d => !IsExcludedSpecAsset(d.Name, d.Extension))
+                    .OrderBy(d => ragRankByDocId.TryGetValue(d.Id, out var rank) ? rank : int.MaxValue)
+                    .ThenBy(d => !ragRankByDocId.ContainsKey(d.Id) && IsGenericMetaDoc(d.Name) ? 1 : 0)
+                    .ThenByDescending(d => queryTerms.Count(qt => d.Name.Contains(qt, StringComparison.OrdinalIgnoreCase)))
                     .ToList();
 
                 projectDocsList = allTextDocs.Select(d => (d.Id, d.Name)).ToList();
@@ -1247,12 +1286,12 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
         }
         _logger.LogInformation("[AiSprintDecomposition] Phân tích hoàn tất: {TaskCount} tasks, {StoryPoints} SP, {WarningCount} cảnh báo.", proposal.Tasks.Count, proposal.TotalStoryPoints, proposal.Warnings.Count);
 
+        await ApplyBwmTopsisPrioritizationAsync(proposal, scope.ProjectId, activeConfig, cancellationToken);
+
         if (!string.IsNullOrWhiteSpace(teamCapacities))
         {
-            EnrichProposalWithTeamMembers(proposal, teamCapacities);
+            ApplyCpSatTeamAllocation(proposal, teamCapacities);
         }
-
-        await ApplyBwmTopsisPrioritizationAsync(proposal, scope.ProjectId, activeConfig, cancellationToken);
 
         await RecordTraceAsync(
             "step",
@@ -1386,8 +1425,8 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                 : null;
             if (updated != null)
             {
-                EnrichProposalWithTeamMembers(updated, teamCapacities);
                 await ApplyBwmTopsisPrioritizationAsync(updated, proposal.ProjectId, activeConfig, cancellationToken);
+                ApplyCpSatTeamAllocation(updated, teamCapacities);
                 updated.Intent = "refine_proposal";
                 updated.RecommendedTarget = IsBacklogTargetRequested(sanitizedFeedback) ? "backlog" : proposal.RecommendedTarget;
                 updated.AssistantReply ??= $"Tôi đã cập nhật lại phương án theo yêu cầu \"{sanitizedFeedback}\": hiện có {updated.Tasks.Count} công việc ({updated.TotalStoryPoints} SP).";
@@ -1619,13 +1658,19 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                             }
                             sp = NormalizeFibonacciSp(sp <= 0 ? 3m : sp, maxSp: 13);
 
-                            decimal hours = sp * 4;
+                            decimal? explicitHours = null;
                             if (tObj["estimatedHours"] != null)
                             {
-                                if (tObj["estimatedHours"]!.AsValue().TryGetValue<decimal>(out var hVal)) hours = hVal;
-                                else if (decimal.TryParse(tObj["estimatedHours"]!.ToString(), out var strHVal)) hours = strHVal;
+                                if (tObj["estimatedHours"]!.AsValue().TryGetValue<decimal>(out var hVal)) explicitHours = hVal;
+                                else if (decimal.TryParse(tObj["estimatedHours"]!.ToString(), out var strHVal)) explicitHours = strHVal;
                             }
-                            hours = Math.Clamp(hours <= 0 ? sp * 4m : hours, 1m, 120m);
+                            var parentHoursClampedToCeiling = explicitHours.HasValue && explicitHours.Value > 120m;
+                            decimal hours = Math.Clamp(
+                                explicitHours.HasValue && explicitHours.Value > 0m
+                                    ? explicitHours.Value
+                                    : EstimateNonLinearHoursFromSp(sp),
+                                1m,
+                                120m);
 
                             var candidateTaskId = tObj["id"]?.GetValue<string>()?.Trim();
                             Guid? sourceBacklogIssueId = null;
@@ -1728,11 +1773,11 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                                 taskDto.DocumentCitations = citeNode.ToString().Split(new[] { '\n', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
                             }
 
-                            // Chuẩn hóa trích dẫn Spec Hub thực tế (Chống bịa đặt tên tệp không tồn tại)
+                            // Chuẩn hóa trích dẫn Spec Hub thực tế (Chống bịa đặt tên tệp hoặc mục không tồn tại)
                             var (normalizedTaskDocId, normalizedTaskCites) = NormalizeSpecHubCitations(
                                 taskDto.DocumentCitations,
                                 availableDocs,
-                                fallbackDocIndex: taskIndex - 1);
+                                fallbackDocIndex: -1);
                             taskDto.DocumentId = normalizedTaskDocId;
                             taskDto.DocumentCitations = normalizedTaskCites;
 
@@ -1823,6 +1868,16 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                                         }
                                     }
                                     subIdx++;
+                                }
+                            }
+
+                            if (taskDto.Subtasks.Count > 0 && !parentHoursClampedToCeiling)
+                            {
+                                var subHoursSum = taskDto.Subtasks.Sum(s => s.EstimatedHours);
+                                if (subHoursSum > 0m)
+                                {
+                                    taskDto.EstimatedHours = Math.Clamp(Math.Round(subHoursSum, 1), 1m, 120m);
+                                    taskDto.RemainingHours = taskDto.EstimatedHours;
                                 }
                             }
 
@@ -2350,7 +2405,7 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
         var doc2 = availableDocs != null && availableDocs.Count > 1 ? availableDocs[1] : doc1;
         var doc3 = availableDocs != null && availableDocs.Count > 2 ? availableDocs[2] : doc1;
 
-        var cite1 = $"{doc1.Name} - Mục Phần II: Đặc tả chức năng và quy tắc nghiệp vụ";
+        var cite1 = $"{doc1.Name} - Đặc tả chức năng và quy tắc nghiệp vụ";
         var cite2 = $"{doc2.Name} - Mục 5.1: Danh tính và quyền";
         var cite3 = $"{doc3.Name} - Mục 2.1: Phạm vi sản phẩm";
 
@@ -2929,8 +2984,13 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
         public decimal RemainingHours { get; set; } = 40.0m;
     }
 
-    private static void EnrichProposalWithTeamMembers(AiSprintProposalDto proposal, string teamCapacitiesJson)
+    private void ApplyCpSatTeamAllocation(AiSprintProposalDto proposal, string? teamCapacitiesJson)
     {
+        if (string.IsNullOrWhiteSpace(teamCapacitiesJson) || proposal.Tasks.Count == 0)
+        {
+            return;
+        }
+
         try
         {
             using var doc = JsonDocument.Parse(teamCapacitiesJson);
@@ -2939,124 +2999,317 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                 return;
             }
 
+            Guid? projectLeadUserId = doc.RootElement.TryGetProperty("ProjectLeadUserId", out var leadProp) &&
+                                      Guid.TryParse(leadProp.GetString(), out var parsedLead)
+                ? parsedLead
+                : null;
+
             var members = new List<TeamMemberProfile>();
+            var cpMembers = new List<AllocationMemberInput>();
+
             foreach (var item in capArray.EnumerateArray())
             {
-                if (item.TryGetProperty("UserId", out var idProp) &&
-                    Guid.TryParse(idProp.GetString(), out var userId) &&
-                    item.TryGetProperty("DisplayName", out var nameProp))
+                if (!item.TryGetProperty("UserId", out var idProp) ||
+                    !Guid.TryParse(idProp.GetString(), out var userId) ||
+                    !item.TryGetProperty("DisplayName", out var nameProp))
                 {
-                    var name = nameProp.GetString();
-                    if (!string.IsNullOrWhiteSpace(name))
+                    continue;
+                }
+
+                var name = nameProp.GetString();
+                if (string.IsNullOrWhiteSpace(name))
+                {
+                    continue;
+                }
+
+                var roles = new List<string>();
+                if (item.TryGetProperty("Roles", out var rProp) && rProp.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var r in rProp.EnumerateArray())
                     {
-                        var profile = new TeamMemberProfile
-                        {
-                            UserId = userId,
-                            DisplayName = name,
-                            JobTitle = item.TryGetProperty("JobTitle", out var jt) ? jt.GetString() ?? string.Empty : string.Empty,
-                            RemainingHours = item.TryGetProperty("RemainingAvailableHours", out var rh) && rh.TryGetDecimal(out var d) ? d : 40.0m
-                        };
-
-                        if (item.TryGetProperty("Roles", out var rProp) && rProp.ValueKind == JsonValueKind.Array)
-                        {
-                            foreach (var r in rProp.EnumerateArray())
-                            {
-                                if (r.GetString() is { } rStr) profile.Roles.Add(rStr);
-                            }
-                        }
-
-                        if (item.TryGetProperty("Skills", out var sProp) && sProp.ValueKind == JsonValueKind.Array)
-                        {
-                            foreach (var s in sProp.EnumerateArray())
-                            {
-                                if (s.GetString() is { } sStr) profile.Skills.Add(sStr);
-                            }
-                        }
-
-                        members.Add(profile);
+                        if (r.GetString() is { } rStr) roles.Add(rStr);
                     }
                 }
+
+                var skills = new List<string>();
+                if (item.TryGetProperty("Skills", out var sProp) && sProp.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var s in sProp.EnumerateArray())
+                    {
+                        if (s.GetString() is { } sStr) skills.Add(sStr);
+                    }
+                }
+
+                var availableHours = item.TryGetProperty("AvailableHours", out var ah) && ah.TryGetDecimal(out var ahDec)
+                    ? Math.Max(8, (int)Math.Round(ahDec))
+                    : 40;
+                var remainingHours = item.TryGetProperty("RemainingAvailableHours", out var rh) && rh.TryGetDecimal(out var rhDec)
+                    ? rhDec
+                    : (decimal)availableHours;
+                var activeHours = Math.Max(0, availableHours - (int)Math.Round(remainingHours));
+                var activeTaskCount = item.TryGetProperty("HistoricalPerformance", out var hpProp) &&
+                                      hpProp.TryGetProperty("ActiveSprintInProgressCount", out var actCntProp) &&
+                                      actCntProp.TryGetInt32(out var actCnt)
+                    ? actCnt
+                    : 0;
+
+                var historyTasks = new List<AllocationMemberActiveTask>();
+                if (hpProp.ValueKind == JsonValueKind.Object &&
+                    hpProp.TryGetProperty("RecentCompletedTasks", out var histArr) &&
+                    histArr.ValueKind == JsonValueKind.Array)
+                {
+                    var hIdx = 1;
+                    foreach (var hElem in histArr.EnumerateArray())
+                    {
+                        var hTitle = hElem.GetString();
+                        if (!string.IsNullOrWhiteSpace(hTitle))
+                        {
+                            historyTasks.Add(new AllocationMemberActiveTask($"hist_{userId:N}_{hIdx++}", null, hTitle, null, "Done", 0));
+                        }
+                    }
+                }
+
+                var jobTitle = item.TryGetProperty("JobTitle", out var jt) ? jt.GetString() ?? string.Empty : string.Empty;
+                var seniority = item.TryGetProperty("SeniorityLevel", out var sn) ? sn.GetString() : null;
+
+                members.Add(new TeamMemberProfile
+                {
+                    UserId = userId,
+                    DisplayName = name,
+                    JobTitle = jobTitle,
+                    RemainingHours = Math.Max(1m, remainingHours),
+                    Roles = roles,
+                    Skills = skills
+                });
+
+                cpMembers.Add(new AllocationMemberInput(
+                    UserId: userId.ToString(),
+                    FullName: name,
+                    JobTitle: jobTitle,
+                    SeniorityLevel: seniority,
+                    Roles: roles,
+                    Skills: skills.ToHashSet(StringComparer.OrdinalIgnoreCase),
+                    SprintCapacityHours: availableHours,
+                    CurrentActiveHours: activeHours,
+                    CurrentActiveTaskCount: activeTaskCount,
+                    HoursPerPointVelocity: 1.0,
+                    ActiveAndRecentTasks: historyTasks));
             }
 
             if (members.Count == 0) return;
 
-            // 1. Diversify Story Points across Fibonacci (1, 2, 3, 5, 8) if model returned all identical SP
-            var distinctSp = proposal.Tasks.Select(t => t.StoryPoints).Distinct().ToList();
-            if (distinctSp.Count == 1 && proposal.Tasks.Count > 1)
+            var nonViewerIndices = cpMembers
+                .Select((m, idx) => (m, idx))
+                .Where(x => !(x.m.Roles.Count > 0 && x.m.Roles.All(r => r.Contains("Viewer", StringComparison.OrdinalIgnoreCase))))
+                .Select(x => x.idx)
+                .ToList();
+            if (nonViewerIndices.Count > 0)
             {
-                int[] fibRotation = [3, 5, 2, 8, 3, 5];
-                for (var i = 0; i < proposal.Tasks.Count; i++)
-                {
-                    var t = proposal.Tasks[i];
-                    var text = (t.Title + " " + t.Description).ToLowerInvariant();
-                    if (text.Contains("kiến trúc") || text.Contains("hạ tầng") || text.Contains("realtime") || text.Contains("toàn diện"))
-                    {
-                        t.StoryPoints = 5;
-                        t.EstimatedHours = 16;
-                    }
-                    else if (text.Contains("kiểm thử") || text.Contains("test") || text.Contains("cấu hình") || text.Contains("nhỏ"))
-                    {
-                        t.StoryPoints = 2;
-                        t.EstimatedHours = 6;
-                    }
-                    else if (text.Contains("giao diện") || text.Contains("bảng") || text.Contains("biểu đồ") || text.Contains("modal"))
-                    {
-                        t.StoryPoints = 3;
-                        t.EstimatedHours = 8;
-                    }
-                    else
-                    {
-                        t.StoryPoints = fibRotation[i % fibRotation.Length];
-                        t.EstimatedHours = t.StoryPoints * 3;
-                    }
-                    t.RemainingHours = t.EstimatedHours;
-                }
-                proposal.TotalStoryPoints = proposal.Tasks.Sum(t => t.StoryPoints);
-                proposal.TotalEstimatedHours = proposal.Tasks.Sum(t => t.EstimatedHours);
+                cpMembers = nonViewerIndices.Select(i => cpMembers[i]).ToList();
+                members = nonViewerIndices.Select(i => members[i]).ToList();
             }
 
-            // 2. Intelligent Assignee Matching by Skills, Role & Workload Balance
-            var assignedSet = new HashSet<Guid>();
+            // Thu thập toàn bộ đơn vị thực thi để chạy OR-Tools CP-SAT:
+            // nếu Story có subtasks thì phân công tối ưu từng subtask BE/FE/QA; ngược lại phân công trực tiếp task.
+            var cpTasks = new List<AllocationTaskInput>();
+            var unitLookup = new Dictionary<string, (ProposedTaskDto Parent, ProposedSubTaskDto? Sub)>(StringComparer.OrdinalIgnoreCase);
 
-            for (var i = 0; i < proposal.Tasks.Count; i++)
+            foreach (var task in proposal.Tasks)
             {
-                var task = proposal.Tasks[i];
-                var matched = MatchBestMemberForTask(task, members, assignedSet);
-                task.AssigneeUserId = matched.UserId;
-                task.AssigneeName = matched.DisplayName;
-                assignedSet.Add(matched.UserId);
+                if (task.EstimatedHours <= 0m) task.EstimatedHours = EstimateNonLinearHoursFromSp(task.StoryPoints);
+                if (task.RemainingHours <= 0m) task.RemainingHours = task.EstimatedHours;
 
-                if (task.RemainingHours <= 0)
-                {
-                    task.RemainingHours = task.EstimatedHours;
-                }
-
-                // If all members were assigned once, reset set to re-balance
-                if (assignedSet.Count >= members.Count)
-                {
-                    assignedSet.Clear();
-                }
-
-                // Subtasks matching
+                var priorityNorm = Math.Clamp(task.TopsisPriorityScore ?? 0.55, 0.05, 1.0);
                 if (task.Subtasks != null && task.Subtasks.Count > 0)
                 {
                     for (var j = 0; j < task.Subtasks.Count; j++)
                     {
                         var sub = task.Subtasks[j];
-                        var subRole = string.IsNullOrWhiteSpace(sub.Role) ? (j % 2 == 0 ? "Backend" : "Frontend") : sub.Role;
-                        sub.Role = subRole;
-                        var subMember = MatchMemberByRole(subRole, members, task.AssigneeUserId);
-                        sub.AssigneeUserId = subMember.UserId;
-                        sub.AssigneeName = subMember.DisplayName;
-                        if (sub.EstimatedHours <= 0) sub.EstimatedHours = 6;
+                        if (string.IsNullOrWhiteSpace(sub.Role))
+                        {
+                            sub.Role = InferRoleFromText($"{sub.Title} {sub.Description}", j);
+                        }
+                        if (sub.EstimatedHours <= 0m) sub.EstimatedHours = 4m;
+
+                        var unitId = $"{task.Id}::sub::{j}";
+                        unitLookup[unitId] = (task, sub);
+                        cpTasks.Add(new AllocationTaskInput(
+                            TaskId: unitId,
+                            IssueKey: sub.Id,
+                            Title: $"{task.Title} — {sub.Title}",
+                            Description: sub.Description,
+                            IssueType: sub.Role,
+                            ModuleName: task.EpicTitle,
+                            RequiredSkills: InferRequiredSkills(sub.Role, sub.Title, sub.Description),
+                            StoryPoints: (double)Math.Max(1m, sub.EstimatedHours),
+                            TopsisPriorityScore: priorityNorm));
                     }
                 }
+                else
+                {
+                    var inferredRole = InferRoleFromText($"{task.Title} {task.Description} {string.Join(' ', task.Tags ?? [])}", 0);
+                    var unitId = task.Id;
+                    unitLookup[unitId] = (task, null);
+                    cpTasks.Add(new AllocationTaskInput(
+                        TaskId: unitId,
+                        IssueKey: task.Id,
+                        Title: task.Title,
+                        Description: task.Description,
+                        IssueType: task.Type,
+                        ModuleName: task.EpicTitle,
+                        RequiredSkills: InferRequiredSkills(inferredRole, task.Title, task.Description),
+                        StoryPoints: (double)Math.Max(1m, task.EstimatedHours),
+                        TopsisPriorityScore: priorityNorm));
+                }
             }
+
+            if (cpTasks.Count == 0) return;
+
+            var maxPerMember = Math.Max(6, (int)Math.Ceiling(cpTasks.Count / (double)Math.Max(1, cpMembers.Count)) + 3);
+            var hasExplicitSkills = cpMembers.Any(m => m.Skills.Count > 0 || !string.IsNullOrWhiteSpace(m.JobTitle));
+            var plan = _cpSatSolver.SolveWithScorer(
+                cpTasks,
+                cpMembers,
+                parameters: new AllocationParameters(
+                    MaxTasksPerMember: maxPerMember,
+                    MaxTimeSeconds: 2.0,
+                    EnforceRequiredSkill: hasExplicitSkills));
+
+            // Nếu ràng buộc kỹ năng cứng hoặc quỹ giờ mặc định 40h của Sprint mới khiến CP-SAT bỏ trống task,
+            // giải lại CP-SAT ở chế độ mềm (ưu tiên phù hợp kỹ năng 35% + TOPSIS 45% + cân bằng tải Min-Max L_max) để mọi work item đều được phân phối tối ưu.
+            if (!plan.IsSuccess || plan.UnassignedBacklog.Count > 0)
+            {
+                var totalNeededHours = cpTasks.Sum(t => (int)Math.Ceiling(t.StoryPoints));
+                var minPerMemberCap = (int)Math.Ceiling(totalNeededHours / (double)Math.Max(1, cpMembers.Count)) + 16;
+                var relaxedMembers = cpMembers.Select(m => m with
+                {
+                    SprintCapacityHours = Math.Max(m.SprintCapacityHours, m.CurrentActiveHours + minPerMemberCap)
+                }).ToList();
+
+                plan = _cpSatSolver.SolveWithScorer(
+                    cpTasks,
+                    relaxedMembers,
+                    parameters: new AllocationParameters(
+                        MaxTasksPerMember: Math.Max(maxPerMember, cpTasks.Count),
+                        MaxTimeSeconds: 2.0,
+                        EnforceRequiredSkill: false));
+            }
+
+            var memberById = members.ToDictionary(m => m.UserId.ToString(), StringComparer.OrdinalIgnoreCase);
+            var fallbackSet = new HashSet<Guid>();
+
+            foreach (var audit in plan.Assignments)
+            {
+                if (!unitLookup.TryGetValue(audit.TaskId, out var target) ||
+                    !memberById.TryGetValue(audit.AssignedUserId, out var assignedMember))
+                {
+                    continue;
+                }
+
+                if (target.Sub != null)
+                {
+                    target.Sub.AssigneeUserId = assignedMember.UserId;
+                    target.Sub.AssigneeName = assignedMember.DisplayName;
+                }
+                else
+                {
+                    target.Parent.AssigneeUserId = assignedMember.UserId;
+                    target.Parent.AssigneeName = assignedMember.DisplayName;
+                }
+            }
+
+            // Đồng bộ chủ sở hữu (Assignee) cho các Story cha có subtasks và ghi nhận tóm tắt CP-SAT nếu thiếu
+            foreach (var task in proposal.Tasks)
+            {
+                if (task.Subtasks != null && task.Subtasks.Count > 0)
+                {
+                    foreach (var sub in task.Subtasks)
+                    {
+                        if (sub.AssigneeUserId == null || sub.AssigneeUserId == Guid.Empty)
+                        {
+                            var fallbackSubMember = MatchMemberByRole(sub.Role, members, null);
+                            sub.AssigneeUserId = fallbackSubMember.UserId;
+                            sub.AssigneeName = fallbackSubMember.DisplayName;
+                        }
+                    }
+
+                    // Ưu tiên Lead/PM sở hữu Story cha nếu có mặt trong team và không phải Viewer; ngược lại chọn người gánh phần lớn giờ subtask
+                    var leadOwner = projectLeadUserId.HasValue
+                        ? members.FirstOrDefault(m => m.UserId == projectLeadUserId.Value)
+                        : null;
+                    if (leadOwner != null && members.Count > 1)
+                    {
+                        task.AssigneeUserId = leadOwner.UserId;
+                        task.AssigneeName = leadOwner.DisplayName;
+                    }
+                    else
+                    {
+                        var primaryOwner = task.Subtasks
+                            .Where(s => s.AssigneeUserId.HasValue)
+                            .GroupBy(s => s.AssigneeUserId!.Value)
+                            .OrderByDescending(g => g.Sum(s => s.EstimatedHours))
+                            .Select(g => members.FirstOrDefault(m => m.UserId == g.Key))
+                            .FirstOrDefault() ?? members[0];
+                        task.AssigneeUserId = primaryOwner.UserId;
+                        task.AssigneeName = primaryOwner.DisplayName;
+                    }
+                }
+                else if (task.AssigneeUserId == null || task.AssigneeUserId == Guid.Empty)
+                {
+                    var matched = MatchBestMemberForTask(task, members, fallbackSet);
+                    task.AssigneeUserId = matched.UserId;
+                    task.AssigneeName = matched.DisplayName;
+                    fallbackSet.Add(matched.UserId);
+                }
+
+                if (plan.IsSuccess && !string.IsNullOrWhiteSpace(task.AiRationale) &&
+                    !task.AiRationale.Contains("CP-SAT", StringComparison.OrdinalIgnoreCase))
+                {
+                    task.AiRationale = $"{task.AiRationale} [Điều phối OR-Tools CP-SAT: tải đỉnh nhóm {plan.MaxMemberLoadPercent}%]";
+                }
+            }
+
+            proposal.TotalStoryPoints = proposal.Tasks.Sum(t => t.StoryPoints);
+            proposal.TotalEstimatedHours = proposal.Tasks.Sum(t => t.EstimatedHours);
         }
-        catch
+        catch (Exception ex)
         {
-            // Ignore enrichment parse errors
+            _logger.LogWarning(ex, "[AiSprintDecomposition] Không thể chạy OR-Tools CP-SAT phân công nhân sự");
         }
+    }
+
+    private static string InferRoleFromText(string text, int indexFallback)
+    {
+        var lower = (text ?? string.Empty).ToLowerInvariant();
+        if (lower.Contains("kiểm thử") || lower.Contains("test") || lower.Contains("qa") || lower.Contains("e2e") || lower.Contains("playwright"))
+            return "QA";
+        if (lower.Contains("giao diện") || lower.Contains("ui") || lower.Contains("angular") || lower.Contains("component") || lower.Contains("modal") || lower.Contains("css"))
+            return "Frontend";
+        if (lower.Contains("database") || lower.Contains("csdl") || lower.Contains("mysql") || lower.Contains("migration") || lower.Contains("api") || lower.Contains("backend") || lower.Contains(".net"))
+            return "Backend";
+        return indexFallback % 3 == 1 ? "Frontend" : indexFallback % 3 == 2 ? "QA" : "Backend";
+    }
+
+    private static IReadOnlyList<string> InferRequiredSkills(string role, string title, string? description)
+    {
+        var text = $"{role} {title} {description}".ToLowerInvariant();
+        var skills = new List<string>();
+        if (text.Contains("front") || text.Contains("angular") || text.Contains("ui") || text.Contains("component") || text.Contains("tailwind"))
+            skills.Add("Frontend");
+        if (text.Contains("back") || text.Contains("api") || text.Contains(".net") || text.Contains("c#") || text.Contains("auth") || text.Contains("jwt"))
+            skills.Add("Backend");
+        if (text.Contains("database") || text.Contains("csdl") || text.Contains("sql") || text.Contains("mysql") || text.Contains("migration"))
+            skills.Add("Database");
+        if (text.Contains("qa") || text.Contains("test") || text.Contains("kiểm thử") || text.Contains("playwright") || text.Contains("e2e"))
+            skills.Add("QA");
+
+        if (skills.Count == 0)
+        {
+            skills.Add(role.Contains("front", StringComparison.OrdinalIgnoreCase) ? "Frontend"
+                : role.Contains("qa", StringComparison.OrdinalIgnoreCase) || role.Contains("test", StringComparison.OrdinalIgnoreCase) ? "QA"
+                : "Backend");
+        }
+        return skills;
     }
 
     private static TeamMemberProfile MatchBestMemberForTask(
@@ -3157,6 +3410,75 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
         return pool[0];
     }
 
+    private static List<TeamMemberProfile> ParseTeamProfilesFromJson(string? teamCapacitiesJson)
+    {
+        if (string.IsNullOrWhiteSpace(teamCapacitiesJson)) return [];
+        try
+        {
+            using var doc = JsonDocument.Parse(teamCapacitiesJson);
+            if (doc.RootElement.ValueKind == JsonValueKind.Array)
+            {
+                return JsonSerializer.Deserialize<List<TeamMemberProfile>>(teamCapacitiesJson, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? [];
+            }
+
+            if (!doc.RootElement.TryGetProperty("Capacities", out var capArray) || capArray.ValueKind != JsonValueKind.Array)
+            {
+                return [];
+            }
+
+            var list = new List<TeamMemberProfile>();
+            foreach (var item in capArray.EnumerateArray())
+            {
+                if (!item.TryGetProperty("UserId", out var idProp) ||
+                    !Guid.TryParse(idProp.GetString(), out var userId) ||
+                    !item.TryGetProperty("DisplayName", out var nameProp))
+                {
+                    continue;
+                }
+
+                var profile = new TeamMemberProfile
+                {
+                    UserId = userId,
+                    DisplayName = nameProp.GetString() ?? string.Empty,
+                    JobTitle = item.TryGetProperty("JobTitle", out var jt) ? jt.GetString() ?? string.Empty : string.Empty,
+                    RemainingHours = item.TryGetProperty("RemainingAvailableHours", out var rh) && rh.TryGetDecimal(out var d) ? d : 40.0m
+                };
+                if (item.TryGetProperty("Roles", out var rProp) && rProp.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var r in rProp.EnumerateArray())
+                        if (r.GetString() is { } rStr) profile.Roles.Add(rStr);
+                }
+                if (item.TryGetProperty("Skills", out var sProp) && sProp.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var s in sProp.EnumerateArray())
+                        if (s.GetString() is { } sStr) profile.Skills.Add(sStr);
+                }
+                if (!string.IsNullOrWhiteSpace(profile.DisplayName)) list.Add(profile);
+            }
+            return list;
+        }
+        catch
+        {
+            return [];
+        }
+    }
+
+    private static bool IsExcludedSpecAsset(string? name, string? extension)
+    {
+        var ext = (extension ?? Path.GetExtension(name ?? string.Empty)).ToLowerInvariant();
+        if (ext is ".png" or ".jpg" or ".jpeg" or ".gif" or ".webp" or ".bmp" or ".ico" or ".svg" or ".drawio")
+        {
+            return true;
+        }
+        return false;
+    }
+
+    private static bool IsGenericMetaDoc(string? name)
+    {
+        var lower = (name ?? string.Empty).Trim().ToLowerInvariant();
+        return lower == "readme.md" || lower.StartsWith("readme.") || lower.Contains("changelog") || lower.Contains("license");
+    }
+
     private async Task<List<(Guid Id, string Name)>> LoadProjectDocMetasAsync(Guid projectId, CancellationToken ct)
     {
         try
@@ -3164,12 +3486,13 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
             var rawDocs = await _planningDb.ProjectDocuments.AsNoTracking()
                 .Where(d => d.ProjectId == projectId && !d.IsDirectory)
                 .OrderByDescending(d => d.UpdatedAt)
-                .Take(12)
+                .Take(40)
                 .Select(d => new { d.Id, Name = string.IsNullOrEmpty(d.Name) ? d.Title : d.Name, d.Extension })
                 .ToListAsync(ct);
 
             return rawDocs
-                .Where(d => (d.Extension ?? string.Empty).ToLowerInvariant() is not (".png" or ".jpg" or ".jpeg" or ".gif" or ".webp"))
+                .Where(d => !IsExcludedSpecAsset(d.Name, d.Extension))
+                .OrderBy(d => IsGenericMetaDoc(d.Name) ? 1 : 0)
                 .Select(d => (d.Id, d.Name))
                 .ToList();
         }
@@ -3178,6 +3501,16 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
             return [];
         }
     }
+
+    private static decimal EstimateNonLinearHoursFromSp(decimal sp) => sp switch
+    {
+        <= 1m => 3m,
+        <= 2m => 6m,
+        <= 3m => 10m,
+        <= 5m => 18m,
+        <= 8m => 30m,
+        _ => 46m
+    };
 
     private static decimal NormalizeFibonacciSp(decimal rawSp, int maxSp = 13)
     {
@@ -3246,6 +3579,9 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
             s.Contains(".pdf", StringComparison.OrdinalIgnoreCase) ||
             s.Contains(".xlsx", StringComparison.OrdinalIgnoreCase) ||
             s.Contains(".txt", StringComparison.OrdinalIgnoreCase) ||
+            s.Contains(".svg", StringComparison.OrdinalIgnoreCase) ||
+            s.Contains(".drawio", StringComparison.OrdinalIgnoreCase) ||
+            s.Contains(".png", StringComparison.OrdinalIgnoreCase) ||
             s.Contains("spec hub", StringComparison.OrdinalIgnoreCase) ||
             s.Contains("tài liệu đặc tả", StringComparison.OrdinalIgnoreCase) ||
             s.Contains("quy chuẩn ui/ux", StringComparison.OrdinalIgnoreCase);
@@ -3269,13 +3605,6 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                 {
                     verified.Add(cite);
                 }
-            }
-
-            if (verified.Count == 0 && availableDocs.Count > 0 && fallbackDocIndex >= 0)
-            {
-                var assignedDoc = availableDocs[fallbackDocIndex % availableDocs.Count];
-                matchedDocId = assignedDoc.Id;
-                verified.Add($"{assignedDoc.Name} - Mục Phần II");
             }
 
             return (matchedDocId, verified);
@@ -3308,7 +3637,7 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                 parsed.Description = SafeText(parsed.Description, existing.Description);
                 parsed.AiRationale = SafeText(parsed.AiRationale, existing.AiRationale ?? "Tinh chỉnh theo cấu hình dự án.");
                 parsed.StoryPoints = NormalizeFibonacciSp(parsed.StoryPoints <= 0 ? existing.StoryPoints : parsed.StoryPoints, maxSp: 13);
-                parsed.EstimatedHours = Math.Clamp(parsed.EstimatedHours <= 0 ? parsed.StoryPoints * 4m : parsed.EstimatedHours, 1m, 120m);
+                parsed.EstimatedHours = Math.Clamp(parsed.EstimatedHours <= 0 ? EstimateNonLinearHoursFromSp(parsed.StoryPoints) : parsed.EstimatedHours, 1m, 120m);
                 parsed.RemainingHours = parsed.EstimatedHours;
                 if (parsed.AcceptanceCriteria != null)
                 {
@@ -3333,7 +3662,7 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                 {
                     try
                     {
-                        var members = JsonSerializer.Deserialize<List<TeamMemberProfile>>(teamCapacitiesJson, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? [];
+                        var members = ParseTeamProfilesFromJson(teamCapacitiesJson);
                         if (members.Count > 0)
                         {
                             var matched = MatchBestMemberForTask(parsed, members, new HashSet<Guid>());
