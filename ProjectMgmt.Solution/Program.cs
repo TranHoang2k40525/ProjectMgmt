@@ -544,7 +544,7 @@ CREATE TABLE IF NOT EXISTS SprintMessage (
             Log.Warning(ex, "Could not ensure SprintMessage table exists");
         }
 
-        await TestAccountSeeder.SeedAsync(scope.ServiceProvider);
+        // Đã tắt tự động seed tài khoản test khi khởi động để tránh chèn thành viên và dữ liệu mẫu vào tổ chức/dự án thật.
     }
     catch
     {

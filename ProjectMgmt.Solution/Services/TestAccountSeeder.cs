@@ -213,17 +213,11 @@ public static class TestAccountSeeder
             }
             await identityDb.SaveChangesAsync();
 
-            // 2. Locate all "Quản lý dự án" / "QLDA" projects
+            // 2. Chỉ nhắm đúng dự án demo có ProjectKey == "QLDA" (không khớp theo tên và không lấy dự án bất kỳ làm fallback).
             var targetProjects = await planningDb.Projects
-                .Where(p => !p.IsDeleted && (p.Name.Contains("Quản lý dự án") || p.ProjectKey == "QLDA"))
+                .Where(p => !p.IsDeleted && p.ProjectKey == "QLDA")
                 .OrderBy(p => p.CreatedAt)
                 .ToListAsync();
-
-            if (targetProjects.Count == 0)
-            {
-                var fallback = await planningDb.Projects.Where(p => !p.IsDeleted).FirstOrDefaultAsync();
-                if (fallback != null) targetProjects.Add(fallback);
-            }
 
             if (targetProjects.Count == 0)
             {
