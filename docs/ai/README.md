@@ -55,8 +55,9 @@ flowchart TD
 
 4. [**Chuyên đề 4: Cơ chế RAG & Grounding với Spec Hub**](file:///c:/Users/hoang/Downloads/ProjectMgmt/docs/ai/04-rag-va-spec-hub-grounding.md)
    - Khái niệm RAG (Retrieval-Augmented Generation) & Giải quyết triệt để Hallucination.
-   - Bộ trích xuất văn bản vạn năng `AiDocumentTextExtractor` (.docx, .pdf, .xlsx, .md, .txt).
-   - Vector Search, Embedding (`gemini-embedding-001`, Qdrant) và Fallback Keyword Search.
+   - Bộ trích xuất văn bản vạn năng `AiDocumentTextExtractor` (.docx, .pdf, .xlsx, .md, .txt) + trích xuất PDF (`PdfPig`) và OCR ảnh (`OpenAiCompatibleVisionClient`).
+   - Chiến lược Vector Search kép: **MySQL RAG Chunks (`AiDocumentChunk`, `SpecDocumentIndexer`, `MySqlVectorSearchProvider`, `SpecHubRagController`)** ưu tiên + **Qdrant** tùy chọn + **Fallback Keyword Search**.
+   - Cơ chế **Dự phòng Trung thực (Honest Fallback)**: giữ nguyên đề xuất hợp lệ trước đó + banner **Thử lại / Dừng** khi LLM lỗi, tuyệt đối không bịa dữ liệu giả.
    - Trích dẫn chính xác nguồn gốc (`documentCitations`) hiển thị trong Ngăn kéo Chi tiết, tự động đồng bộ `SpecStoryLinks` / `AcceptanceCriteria` / `Labels` / `RequiredSkills` khi áp dụng xuống Backlog & ngăn kéo xem tài liệu không làm mất đoạn chat.
 
 5. [**Chuyên đề 5: Kiến trúc MCP Server & Hệ thống MCP Tools**](file:///c:/Users/hoang/Downloads/ProjectMgmt/docs/ai/05-mcp-server-va-tools.md)
@@ -123,4 +124,7 @@ flowchart TD
 | **BwmWeightSolver & TopsisTaskRanker** | Động cơ MCDM: giải LP trọng số BWM (`CR^I`) & xếp hạng khoảng cách Euclid 6 bước TOPSIS + kiểm chứng Kendall's $\tau$ | [`BwmWeightSolver.cs`](../../ProjectMgmt.Modules.Planning/Application/Prioritization/BwmWeightSolver.cs) |
 | **PrioritizationController & Service** | REST API & lưu trữ `ProjectBwmConfig` / `IssuePriorityCriteria` trong MySQL kèm kiểm soát RBAC | [`PrioritizationController.cs`](../../ProjectMgmt.Solution/Controllers/PrioritizationController.cs) |
 | **PrioritizationService & Modal UI** | Giao diện cấu hình slider BWM, đồng hồ $CR^I$, bảng TOPSIS & bảng giải tay $R/V/A^+/A^-$ | [`priority-ranking-modal.ts`](../../frontend/projectmgmt-web/src/app/features/backlog/components/priority-ranking-modal/priority-ranking-modal.ts) |
+| **SpecHubRagController & MySqlVectorSearchProvider** | API quản trị RAG (`status`, `reindex`, `search`), băm chỉ mục đoạn `AiDocumentChunk`, `PdfPig` & Vision OCR + `RagIndexingBackgroundService` (sau hợp nhất `hoanghth`) | [`SpecHubRagController.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Controllers/SpecHubRagController.cs) |
+| **CpSatSprintAllocationSolver & SprintAllocationController** | Bộ giải Vận trù học Google OR-Tools CP-SAT tối ưu phân bổ nhân sự, bảng đối chứng 5×3 ($Z^* = 29.325$), Counterfactual Audit & API phân công Sprint (Task 3) | [`SprintAllocationController.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Controllers/SprintAllocationController.cs) |
+| **sprint-allocation-modal.ts** | Giao diện điều phối nhân sự CP-SAT (Bảng 5×3, Tab Ma trận Trọng số & chế độ Dự án thật sống) | [`sprint-allocation-modal.ts`](file:///c:/Users/hoang/Downloads/ProjectMgmt/frontend/projectmgmt-web/src/app/features/backlog/components/sprint-allocation-modal/sprint-allocation-modal.ts) |
 

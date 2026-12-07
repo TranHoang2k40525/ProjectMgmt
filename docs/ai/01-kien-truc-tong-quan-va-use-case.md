@@ -36,6 +36,8 @@ Module AI được nâng cấp từ công cụ phân rã đơn lượt thành **
     - *Task đang làm dở dang (`IsActiveWork`)*: Chuyển tiếp vào Sprint mới để hoàn thiện (bảo vệ công sức WIP).
     - *Task thường chưa bắt đầu (`IsInitial`) nhưng đã quá hạn*: Tự động hoàn trả về Product Backlog (`SprintId = null`) để Product Owner thẩm định lại giá trị và độ ưu tiên, tránh làm loãng cam kết Sprint Goal.
 - **Trích dẫn minh bạch 100%**: Mọi công việc sinh ra đều đính kèm trích dẫn tài liệu cụ thể (`documentCitations`), có thể nhấp vào để mở ngăn kéo xem tài liệu ngay lập tức mà không làm mất đoạn chat.
+- **Tích hợp Neuro-Symbolic AI (BWM-TOPSIS & Google OR-Tools CP-SAT)**: Mọi đề xuất Sprint đều gắn trọng số đa tiêu chí BWM ($CR^I \le 0,10$) + điểm xếp hạng TOPSIS cho từng hạng mục, đồng thời kết nối liền mạch sang bộ giải tối ưu điều phối nhân sự `OR-Tools CP-SAT` và tác vụ nhanh `AiTaskQuickActionService`.
+- **MySQL Vector RAG & Dự phòng Trung thực (Honest Fallback)**: Hỗ trợ tìm kiếm ngữ nghĩa trực tiếp trong MySQL qua bảng `AiDocumentChunk` (`SpecDocumentIndexer` + `PdfPig` + Vision OCR + `SpecHubRagController`), kết hợp Qdrant tùy chọn và Fallback từ khóa; khi nhà cung cấp LLM gặp sự cố, hệ thống giữ nguyên đề xuất hợp lệ trước đó kèm banner **Thử lại / Dừng**, tuyệt đối không tự bịa dữ liệu giả.
 - **Phê duyệt Staging**: Đề xuất được lưu kết hợp trên **Redis Hot Cache** và **MySQL Session Store** để người dùng thoải mái chỉnh sửa, trao đổi bổ sung, hoặc làm lại từng task trước khi bấm nút **Áp dụng vào Sprint** hoặc **Đẩy vào Kho Backlog**.
 
 ---

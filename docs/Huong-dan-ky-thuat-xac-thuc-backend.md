@@ -28,7 +28,7 @@ Các request gửi lại/xác minh OTP đều khóa hàng `User` bằng `SELECT 
 
 ## 3. API contract
 
-Base path: `/api/v1/auth`. Tất cả body dùng JSON. DTO dùng chung; mỗi endpoint chỉ đọc các trường được liệt kê.
+Base path hiện hành: `/api/auth` (trên [`AccountController.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Controllers/AccountController.cs)). Tất cả body dùng JSON. DTO dùng chung; mỗi endpoint chỉ đọc các trường được liệt kê.
 
 Quy ước triển khai của module xác thực:
 
@@ -88,7 +88,7 @@ Các mã lỗi chính:
 
 Trên máy phát triển hiện tại, cấu hình SMTP tương thích đã được chuyển từ MovieTicket vào **.NET User Secrets** của `ProjectMgmt.Solution`; `Jwt:Issuer`, `Jwt:Audience`, một JWT signing key riêng cho ProjectMgmt và `Otp:HashKey` riêng cũng đã được thiết lập. Vì vậy ứng dụng không còn dừng với lỗi `Missing secure JWT configuration`. Các giá trị bí mật không nằm trong repository và không xuất hiện trong tài liệu này.
 
-Khi chạy bằng IIS local, tiến trình `w3wp.exe` có identity riêng và không đọc được User Secrets của tài khoản Windows. Development vì vậy có thể nạp thêm `ProjectMgmt.Solution/local.settings.json`. File này được ignore khỏi Git và bị loại khỏi output/publish; chỉ dùng để chuyển cấu hình bí mật cho IIS trên máy phát triển. Không tạo file này trên production: production phải dùng environment variables hoặc secret store của hạ tầng.
+Khi chạy bằng IIS local, tiến trình `w3wp.exe` có identity riêng và không đọc được User Secrets của tài khoản Windows. Development vì vậy nạp thêm `ProjectMgmt.Solution/appsettings.Local.json` (và `local.settings.json`). Các file này được ignore khỏi Git; chỉ dùng để lưu cấu hình bí mật cục bộ trên máy phát triển. Không tạo file này trên production: production phải dùng environment variables hoặc secret store của hạ tầng. Tự động seed dữ liệu mẫu khi khởi động đã được tắt mặc định trong `Program.cs` để không chèn thành viên thử nghiệm vào tổ chức/dự án mới.
 
 Không dùng lại JWT signing key của MovieTicket: hai hệ thống dùng khóa riêng để token của ứng dụng này không thể được một ứng dụng khác tin cậy nhầm.
 
