@@ -268,11 +268,11 @@ public class IssueApiMySqlTests(DeliveryApiFixture fixture) : IClassFixture<Deli
     }
 
     [MySqlFact]
-    public async Task ReleaseLinksReportMissingPlanningContract()
+    public async Task ReleaseLinksUseRegisteredPlanningContract()
     {
         var response = await As(SharedTestData.OwnerUserId).GetAsync($"/api/issues/{SharedTestData.BugIssueId}/components");
-        Assert.Equal(HttpStatusCode.NotImplemented, response.StatusCode);
-        Assert.Contains("RELEASE_LOOKUP_UNAVAILABLE", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.NotNull(await response.Content.ReadFromJsonAsync<IssueReleaseLinksDto>());
     }
 
     [MySqlFact]
