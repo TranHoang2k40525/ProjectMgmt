@@ -3104,10 +3104,22 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                 .Where(x => !(x.m.Roles.Count > 0 && x.m.Roles.All(r => r.Contains("Viewer", StringComparison.OrdinalIgnoreCase))))
                 .Select(x => x.idx)
                 .ToList();
-            if (nonViewerIndices.Count > 0)
+            cpMembers = nonViewerIndices.Select(i => cpMembers[i]).ToList();
+            members = nonViewerIndices.Select(i => members[i]).ToList();
+            if (members.Count == 0)
             {
-                cpMembers = nonViewerIndices.Select(i => cpMembers[i]).ToList();
-                members = nonViewerIndices.Select(i => members[i]).ToList();
+                foreach (var task in proposal.Tasks)
+                {
+                    task.AssigneeUserId = null;
+                    task.AssigneeName = null;
+                    foreach (var subtask in task.Subtasks ?? [])
+                    {
+                        subtask.AssigneeUserId = null;
+                        subtask.AssigneeName = null;
+                    }
+                }
+                proposal.Warnings.Add("Nhóm hiện chỉ có vai trò Viewer, chưa có thành viên đủ quyền nhận việc. Các công việc được giữ ở trạng thái chưa phân công.");
+                return;
             }
 
             // Thu thập toàn bộ đơn vị thực thi để chạy OR-Tools CP-SAT:
