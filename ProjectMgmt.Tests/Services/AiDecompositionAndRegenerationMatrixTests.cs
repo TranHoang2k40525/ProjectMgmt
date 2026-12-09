@@ -757,8 +757,11 @@ public class AiDecompositionAndRegenerationMatrixTests
         }
     }
 
-    [Fact]
-    public async Task ExecutePipeline_RunsCpSatAllocationAcrossRoles_ExcludesViewer_AndNeverFabricatesCitations()
+    [Theory]
+    [InlineData(false, 7)]
+    [InlineData(true, 7)]
+    [InlineData(false, 80)]
+    public async Task ExecutePipeline_RunsCpSatAllocationAcrossRoles_ExcludesViewer_AndNeverFabricatesCitations(bool allViewers, int backendHours)
     {
         var suffix = Guid.NewGuid().ToString("N");
         await using var planningDb = new TestPlanningDbContext(
@@ -831,7 +834,7 @@ public class AiDecompositionAndRegenerationMatrixTests
                 NormalizedEmail = $"{uid:N}@TEST.LOCAL",
                 PasswordHash = "HASH",
                 SecurityStamp = Guid.NewGuid(),
-                IsActive = true,
+                IsActive = !allViewers || uid != leadId,
                 IsEmailVerified = true
             });
             identityDb.UserProfiles.Add(new UserProfile
@@ -847,7 +850,7 @@ public class AiDecompositionAndRegenerationMatrixTests
             {
                 Id = Guid.NewGuid(),
                 UserId = uid,
-                RoleId = roleId,
+                RoleId = allViewers ? viewerRoleId : roleId,
                 ScopeType = "Project",
                 ScopeId = projectId
             });
@@ -884,7 +887,7 @@ public class AiDecompositionAndRegenerationMatrixTests
                     AcceptanceCriteria = ["Đăng nhập trả về JWT hợp lệ", "Sai mật khẩu trả 401"],
                     Subtasks =
                     [
-                        new ProposedSubTaskDto { Id = "sub_be", Title = "Xây dựng API đăng nhập JWT & refresh token", Role = "Backend", EstimatedHours = 7, StoryPoints = 2 },
+                        new ProposedSubTaskDto { Id = "sub_be", Title = "Xây dựng API đăng nhập JWT & refresh token", Role = "Backend", EstimatedHours = backendHours, StoryPoints = 2 },
                         new ProposedSubTaskDto { Id = "sub_fe", Title = "Xây dựng giao diện Angular form đăng nhập", Role = "Frontend", EstimatedHours = 6, StoryPoints = 2 },
                         new ProposedSubTaskDto { Id = "sub_qa", Title = "Kiểm thử E2E Playwright luồng đăng nhập & bảo mật", Role = "QA", EstimatedHours = 5, StoryPoints = 1 }
                     ]
@@ -926,11 +929,26 @@ public class AiDecompositionAndRegenerationMatrixTests
         var story = Assert.Single(finalProposal!.Tasks);
 
         // 1. Parent hours synced cleanly with subtasks (7 + 6 + 5 = 18h)
-        Assert.Equal(18m, story.EstimatedHours);
+        Assert.Equal(backendHours + 11m, story.EstimatedHours);
 
         // 2. BWM-TOPSIS ran and attached priority score & rank
         Assert.NotNull(story.TopsisPriorityScore);
         Assert.Equal(1, story.TopsisRank);
+
+        if (allViewers)
+        {
+            Assert.Null(story.AssigneeUserId);
+            Assert.All(story.Subtasks, sub => Assert.Null(sub.AssigneeUserId));
+            Assert.Contains(finalProposal.Warnings, warning => warning.Contains("Viewer", StringComparison.Ordinal));
+            return;
+        }
+
+        if (backendHours > 40)
+        {
+            Assert.Contains(finalProposal.Warnings, warning => warning.Contains("quỹ giờ", StringComparison.Ordinal));
+            Assert.DoesNotContain(story.Subtasks, sub => sub.AssigneeUserId == viewerId);
+            return;
+        }
 
         // 3. OR-Tools CP-SAT ran, matched BE/FE/QA by skill, and excluded Viewer
         var subBe = Assert.Single(story.Subtasks, s => s.Id == "sub_be");
