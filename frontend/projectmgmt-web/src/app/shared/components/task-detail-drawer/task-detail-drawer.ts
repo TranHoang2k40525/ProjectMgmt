@@ -3,7 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { AiBreakdownApi } from '../../../core/api/ai-breakdown.api';
-import { ProjectManagementService, WorkItem, ProjectMember } from '../../../core/services/project-management.service';
+import { ProjectManagementService, WorkItem, ProjectMember, TaskComment, WorkItemCommentEvent, normalizeTaskComment } from '../../../core/services/project-management.service';
 import { IdentityService } from '../../../core/services/identity.service';
 import { ToastService } from '../../../core/services/toast.service';
 import { ConfirmDialogService } from '../../../core/services/confirm-dialog.service';
@@ -811,7 +811,7 @@ export class TaskDetailDrawerComponent implements OnDestroy {
     return this._task;
   }
   private _task: WorkItem | null = null;
-  readonly localComments = signal<any[]>([]);
+  readonly localComments = signal<TaskComment[]>([]);
 
   readonly isTagEditorOpen = signal(false);
   readonly newTagText = signal('');
@@ -878,25 +878,18 @@ export class TaskDetailDrawerComponent implements OnDestroy {
       window.addEventListener('resize', this.resizeListener);
     }
 
-    this.realtimeService?.on<{ issueId: string; comment: any; workItem: WorkItem }>('WorkItemCommentAdded', payload => {
+    const unsubscribeComments = this.realtimeService?.on<WorkItemCommentEvent>('WorkItemCommentAdded', payload => {
       if (!payload || !this.task) return;
-      const matchId = String(payload.issueId || (payload as any).IssueId || payload.workItem?.id || '').toLowerCase();
+      const matchId = String(payload.issueId || payload.IssueId || payload.workItem?.id || '').toLowerCase();
       const currentId = String(this.task.id || '').toLowerCase();
       if (!matchId || !currentId || matchId !== currentId) return;
 
-      const rawComments = payload.workItem?.comments || (payload.workItem as any)?.Comments;
+      const rawComments = payload.workItem?.comments || payload.workItem?.Comments;
       if (Array.isArray(rawComments)) {
         this.task.comments = [...rawComments];
         this.localComments.set([...rawComments]);
       } else if (payload.comment) {
-        const c = payload.comment;
-        const newCommentObj = {
-          id: c.id ?? c.Id,
-          authorName: c.authorName ?? c.AuthorName ?? 'Thành viên',
-          authorAvatar: c.authorAvatar ?? c.AuthorAvatar,
-          content: c.content ?? c.Content ?? '',
-          createdAt: c.createdAt ?? c.CreatedAt ?? new Date().toISOString()
-        };
+        const newCommentObj = normalizeTaskComment(payload.comment);
         this.localComments.update(list => {
           if (list.some(item => String(item.id).toLowerCase() === String(newCommentObj.id).toLowerCase())) return list;
           return [newCommentObj, ...list];
@@ -907,9 +900,13 @@ export class TaskDetailDrawerComponent implements OnDestroy {
       }
       this.cdr.markForCheck();
     });
+    this.unsubscribeComments = unsubscribeComments;
   }
 
+  private readonly unsubscribeComments?: () => void;
+
   ngOnDestroy(): void {
+    this.unsubscribeComments?.();
     if (typeof window !== 'undefined') {
       window.removeEventListener('resize', this.resizeListener);
     }
