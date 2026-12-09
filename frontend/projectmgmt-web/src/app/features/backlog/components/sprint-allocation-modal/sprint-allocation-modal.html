@@ -233,7 +233,7 @@
                             [disabled]="res.isDemoPreset || !canApplyAllocation"
                             [attr.aria-label]="'Chọn người phụ trách cho ' + row.taskTitle"
                           >
-                            @for (cand of getMemberCandidates(row); track cand.userId) {
+                            @for (cand of getMemberCandidates(); track cand.userId) {
                               <option [value]="cand.userId">
                                 {{ cand.fullName }}{{ cand.userId === row.assignedUserId ? ' (CP-SAT đề xuất)' : '' }}
                               </option>
