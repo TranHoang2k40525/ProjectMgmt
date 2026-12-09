@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using DeliveryIntelligence.Application.Dto;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using ProjectMgmt.Tests.Support;
 using Xunit;
 
@@ -42,6 +43,22 @@ public class IssueApiMySqlTests(DeliveryApiFixture fixture) : IClassFixture<Deli
     private static readonly string DemoIssues = $"/api/projects/{SharedTestData.ProjectId}/issues";
 
     private HttpClient As(Guid? userId) => fixture.Factory!.CreateClientFor(userId);
+
+    [MySqlFact]
+    public async Task HostDiscoversIssueControllers()
+    {
+        var descriptors = fixture.Factory!.Services.GetRequiredService<Microsoft.AspNetCore.Mvc.Infrastructure.IActionDescriptorCollectionProvider>();
+        Assert.Contains(descriptors.ActionDescriptors.Items, descriptor =>
+            descriptor is Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor controller
+            && controller.ControllerTypeInfo.AsType() == typeof(ProjectMgmt.Solution.Controllers.IssuesController));
+        using var scope = fixture.Factory.Services.CreateScope();
+        var planning = scope.ServiceProvider.GetRequiredService<Planning.Infrastructure.PlanningDbContext>();
+        Assert.Equal(new MySqlConnector.MySqlConnectionStringBuilder(fixture.Database.ConnectionString).Database,
+            planning.Database.GetDbConnection().Database);
+        var anonymous = await As(null).GetAsync(DemoIssues);
+        Assert.True(anonymous.StatusCode == HttpStatusCode.Unauthorized,
+            $"Expected authentication challenge, received {anonymous.StatusCode}: {await anonymous.Content.ReadAsStringAsync()}");
+    }
 
     [MySqlFact]
     public async Task ListRequiresAuthenticationAndProjectMembership()
