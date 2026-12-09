@@ -398,7 +398,7 @@ export interface WorkItem {
   issueType: string; // Dynamic issue type name
   issueTypeIcon?: string;
   issueTypeColor?: string;
-  priority: 'Low' | 'Medium' | 'High' | 'Urgent';
+  priority: string;
   storyPoints: number;
   estimatedHours?: number | null;
   remainingHours?: number | null;
