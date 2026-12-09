@@ -701,6 +701,13 @@
           </div>
           }
 
+          @for (warning of prop.warnings ?? []; track $index) {
+          <div class="result-fallback" role="status" data-testid="ai-proposal-warning">
+            <span class="material-symbols-outlined" aria-hidden="true">warning</span>
+            <span class="result-fallback-text">{{ warning }}</span>
+          </div>
+          }
+
           @if (showRegenerateAllBar()) {
           <div class="regenerate-all-bar animate-fade-in" data-testid="ai-regenerate-all-bar">
             <span class="material-symbols-outlined regen-input-icon" aria-hidden="true">auto_fix_high</span>
