@@ -875,9 +875,16 @@
               <!-- Story Points -->
               <div class="cell-sp" (click)="$event.stopPropagation()">
                 <input type="number" min="0" max="100" class="sp-number-box" data-testid="ai-row-sp-input"
-                  [(ngModel)]="task.storyPoints" (ngModelChange)="onTaskFieldChanged()" (blur)="persistProposalEdits()"
+                  [(ngModel)]="task.storyPoints" (ngModelChange)="task.storyPointMethod = null; onTaskFieldChanged()" (blur)="persistProposalEdits()"
                   aria-label="Story Points" />
                 <span class="material-symbols-outlined sp-card-icon" aria-hidden="true">style</span>
+                @if (task.storyPointMethod) {
+                <span
+                  class="inline-flex items-center px-1 py-0 rounded bg-sky-50 text-sky-700 border border-sky-200 text-[10px] font-mono font-semibold leading-tight"
+                  [title]="task.storyPointReason || task.storyPointMethod">
+                  {{ task.storyPointMethod === 'LightGBM' ? 'GBM' : task.storyPointMethod === 'WeightedKNN' ? 'KNN' : 'AI' }}
+                </span>
+                }
               </div>
 
               <!-- Status Pill -->
