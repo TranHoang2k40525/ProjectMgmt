@@ -369,7 +369,7 @@ export class AppShellComponent {
     this.isAvatarModalOpen.set(true);
   }
 
-  useAvatarFallback(_event: Event): void {
+  useAvatarFallback(): void {
     const url = resolveAvatarUrl(this.identity.authState().currentUser?.avatarUrl);
     if (url) {
       this.avatarLoadErrorUrl.set(url);
