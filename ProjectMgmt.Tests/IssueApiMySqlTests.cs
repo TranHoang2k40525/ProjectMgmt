@@ -276,12 +276,16 @@ public class IssueApiMySqlTests(DeliveryApiFixture fixture) : IClassFixture<Deli
     }
 
     [MySqlFact]
-    public async Task TransitionEndpointReportsMissingWorkflowContract()
+    public async Task TransitionEndpointUsesRegisteredWorkflowContract()
     {
         var response = await As(SharedTestData.OwnerUserId).PostAsJsonAsync($"/api/issues/{SharedTestData.BugIssueId}/transition",
             new TransitionIssueDto { TargetStatusId = SharedTestData.InProgressStatusId });
-        Assert.Equal(HttpStatusCode.NotImplemented, response.StatusCode);
-        Assert.Contains("WORKFLOW_VALIDATION_UNAVAILABLE", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var result = await response.Content.ReadFromJsonAsync<IssueTransitionResultDto>();
+        Assert.Equal(SharedTestData.InProgressStatusId, result!.NewStatusId);
+        var persisted = await As(SharedTestData.OwnerUserId).GetFromJsonAsync<IssueDetailDto>(
+            $"/api/issues/{SharedTestData.BugIssueId}/core");
+        Assert.Equal(result.NewStatusId, persisted!.StatusId);
     }
 
     [MySqlFact]
