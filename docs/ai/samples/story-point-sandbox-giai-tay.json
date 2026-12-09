@@ -9,5 +9,5 @@
   "tasks": [
     { "taskId": "Q", "title": "Đăng nhập bằng Google và email", "description": null, "issueType": "Story", "acceptanceCriteriaCount": 0, "subtaskCount": 0, "llmStoryPoints": 8 }
   ],
-  "options": { "minHistoryForKnn": 5, "minHistoryForLightGbm": 200, "minSimilarity": 0.30, "k": 5 }
+  "options": { "minHistoryForKnn": 5, "minHistoryForLightGbm": 200, "minSimilarity": 0.60, "k": 5 }
 }

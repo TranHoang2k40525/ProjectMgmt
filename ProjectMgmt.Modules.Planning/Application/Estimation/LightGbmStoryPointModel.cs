@@ -10,6 +10,8 @@ namespace Planning.Application.Estimation;
 /// 9 đặc trưng: one-hot loại việc (Story/Task/Bug/khác), số tiêu chí nghiệm thu, số việc con,
 /// số từ tiêu đề, số từ mô tả, và KnnPrior = Weighted KNN TF-IDF (tín hiệu văn bản).
 /// Khi train, KnnPrior của mỗi dòng tính kiểu leave-one-out (bỏ chính nó) để không rò nhãn.
+/// Nhãn là ln(SP), dự báo lấy e^ŷ: SP lệch phải nên học trên log kéo dự báo về gần trung vị, hợp với thước đo MAE
+/// (benchmark 16 dự án Jira: MAE 2.68 → 2.42).
 /// </summary>
 public sealed class LightGbmStoryPointModel
 {
@@ -31,7 +33,7 @@ public sealed class LightGbmStoryPointModel
             rows.Add(new FeatureRow
             {
                 Features = BuildFeatures(history[i].IssueType, history[i].AcceptanceCriteriaCount, history[i].SubtaskCount, history[i].Title, history[i].Description, prior),
-                Label = (float)history[i].StoryPoints
+                Label = (float)Math.Log(history[i].StoryPoints)
             });
         }
 
@@ -54,7 +56,7 @@ public sealed class LightGbmStoryPointModel
         _engine.Predict(new FeatureRow
         {
             Features = BuildFeatures(query.IssueType, query.AcceptanceCriteriaCount, query.SubtaskCount, query.Title, query.Description, knnPrior)
-        }).Score;
+        }).Score is var logSp ? Math.Exp(logSp) : 0;
 
     private static float[] BuildFeatures(string? issueType, int acCount, int subtaskCount, string title, string? description, double knnPrior)
     {

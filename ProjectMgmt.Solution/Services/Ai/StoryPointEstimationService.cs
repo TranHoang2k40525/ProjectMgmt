@@ -24,8 +24,8 @@ public sealed class StoryPointEstimationService(
     PlanningDbContext planningDb,
     IHybridStoryPointEstimator estimator) : IStoryPointEstimationService
 {
-    // shortcut: chỉ lấy 2000 task gần nhất và train lại mỗi lần gọi; 2.000 task mất ~2,4s; dự án lớn hơn thì cache mô hình theo dự án.
-    private const int MaxHistory = 2000;
+    // shortcut: train lại mỗi lần gọi trên 1.000 task gần nhất (KnnPrior O(N²): 2.000 task Jira thật mất ~4,9s); cần nhiều hơn thì cache mô hình theo dự án.
+    private const int MaxHistory = 1000;
 
     public async Task<IReadOnlyList<StoryPointHistoryItem>> LoadHistoryAsync(Guid projectId, bool subtasks = false, CancellationToken ct = default)
     {

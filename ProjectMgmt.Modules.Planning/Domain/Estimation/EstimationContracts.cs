@@ -11,13 +11,13 @@ public static class StoryPointMethods
 /// <summary>Ngưỡng định tuyến của bộ ước lượng lai.</summary>
 /// <param name="MinHistoryForKnn">Số task lịch sử tối thiểu để dùng Weighted KNN (tài liệu nhóm: 20).</param>
 /// <param name="MinHistoryForLightGbm">Số task lịch sử tối thiểu để train LightGBM (tài liệu nhóm: 200).</param>
-/// <param name="MinSimilarity">Cosine TF-IDF lớn nhất phải đạt ngưỡng này mới tin KNN. Tài liệu gốc dùng 0.75 cho embedding;
-/// TF-IDF cho cosine thấp hơn embedding với cùng mức giống nhau nên hạ xuống 0.30.</param>
+/// <param name="MinSimilarity">Cosine TF-IDF lớn nhất phải đạt ngưỡng này mới tin KNN. Hiệu chỉnh trên tập val của 16 dự án Jira
+/// (tools/StoryPointBenchmark): MAE thấp nhất ở 0.6–0.8, còn 0.3 kém hơn rõ (2.45 so với 2.24).</param>
 /// <param name="K">Số láng giềng gần nhất.</param>
 public sealed record StoryPointEstimationOptions(
     int MinHistoryForKnn = 20,
     int MinHistoryForLightGbm = 200,
-    double MinSimilarity = 0.30,
+    double MinSimilarity = 0.60,
     int K = 5);
 
 /// <summary>Task đã hoàn thành có Story Point thật — dữ liệu học của dự án.</summary>
