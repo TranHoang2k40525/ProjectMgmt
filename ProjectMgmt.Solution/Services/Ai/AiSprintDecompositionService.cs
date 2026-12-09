@@ -3192,6 +3192,7 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
             // giải lại CP-SAT ở chế độ mềm (ưu tiên phù hợp kỹ năng 35% + TOPSIS 45% + cân bằng tải Min-Max L_max) để mọi work item đều được phân phối tối ưu.
             if (!plan.IsSuccess || plan.UnassignedBacklog.Count > 0)
             {
+                proposal.Warnings.Add("Đề xuất phân công đã nới giới hạn kỹ năng và quỹ giờ ban đầu vì chưa đủ nguồn lực. Hãy kiểm tra tải thực tế của từng thành viên trước khi áp dụng vào Sprint.");
                 var totalNeededHours = cpTasks.Sum(t => (int)Math.Ceiling(t.StoryPoints));
                 var minPerMemberCap = (int)Math.Ceiling(totalNeededHours / (double)Math.Max(1, cpMembers.Count)) + 16;
                 var relaxedMembers = cpMembers.Select(m => m with
@@ -3210,6 +3211,11 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
 
             var memberById = members.ToDictionary(m => m.UserId.ToString(), StringComparer.OrdinalIgnoreCase);
             var fallbackSet = new HashSet<Guid>();
+
+            if (!plan.IsSuccess || plan.UnassignedBacklog.Count > 0)
+            {
+                proposal.Warnings.Add("Một số công việc được gợi ý người phụ trách bằng phương án dự phòng, chưa được bộ giải xác nhận phù hợp quỹ giờ và kỹ năng.");
+            }
 
             foreach (var audit in plan.Assignments)
             {
