@@ -1,8 +1,16 @@
 namespace ProjectMgmt.Tests.Services;
 
+using DeliveryIntelligence.Infrastructure;
+using Microsoft.EntityFrameworkCore;
 using Planning.Application.Estimation;
+using Planning.Domain.Entities;
 using Planning.Domain.Estimation;
+using Planning.Infrastructure;
+using ProjectMgmt.Solution.Dtos.Ai;
+using ProjectMgmt.Solution.Services.Ai;
 using Xunit;
+using Issue = DeliveryIntelligence.Domain.Entities.Issue;
+using AcceptanceCriteria = DeliveryIntelligence.Domain.Entities.AcceptanceCriteria;
 
 public class StoryPointEstimationTests
 {
@@ -120,6 +128,66 @@ public class StoryPointEstimationTests
     {
         Assert.Empty(_estimator.EstimateBatch([], HandHistory));
     }
+
+    [Fact]
+    public async Task ServiceLearnsOnlyFromDoneTasksAndKeepsTasksFromPreviousTurn()
+    {
+        var suffix = Guid.NewGuid().ToString("N");
+        await using var planningDb = new TestPlanningDbContext(new DbContextOptionsBuilder<PlanningDbContext>().UseInMemoryDatabase($"Sp_P_{suffix}").Options);
+        await using var deliveryDb = new TestDeliveryDbContext(new DbContextOptionsBuilder<DeliveryIntelligenceDbContext>().UseInMemoryDatabase($"Sp_D_{suffix}").Options);
+
+        var projectId = Guid.NewGuid();
+        Guid done = Guid.NewGuid(), todo = Guid.NewGuid(), story = Guid.NewGuid(), epic = Guid.NewGuid(), sub = Guid.NewGuid();
+        planningDb.Projects.Add(new Project { Id = projectId, OrgId = Guid.NewGuid(), Name = "SP", ProjectKey = "SP", LeadUserId = Guid.NewGuid() });
+        planningDb.WorkflowStatuses.AddRange(
+            new WorkflowStatus { Id = done, ProjectId = projectId, Name = "Done", Category = "Done", IsDone = true },
+            new WorkflowStatus { Id = todo, ProjectId = projectId, Name = "To Do", Category = "ToDo", IsInitial = true });
+        planningDb.IssueTypes.AddRange(
+            new IssueType { Id = story, ProjectId = projectId, Name = "Story" },
+            new IssueType { Id = epic, ProjectId = projectId, Name = "Epic" },
+            new IssueType { Id = sub, ProjectId = projectId, Name = "Sub-task", IsSubtask = true });
+        await planningDb.SaveChangesAsync();
+
+        // 20 task đã xong về đăng nhập (5 SP) → đủ ngưỡng KNN; task chưa xong, Epic, việc con và task bị xóa không được dùng.
+        int number = 0;
+        Issue NewIssue(string title, Guid status, Guid type, decimal sp, bool deleted = false) => new()
+        {
+            Id = Guid.NewGuid(), ProjectId = projectId, IssueNumber = ++number, StatusId = status, IssueTypeId = type,
+            ReporterId = Guid.NewGuid(), Title = title, StoryPoints = sp, IsDeleted = deleted, CreatedAt = DateTime.UtcNow
+        };
+        var historyIssues = Enumerable.Range(1, 20).Select(i => NewIssue($"Đăng nhập bằng Google lần {i}", done, story, 5)).ToList();
+        deliveryDb.Issues.AddRange(historyIssues);
+        deliveryDb.Issues.AddRange(
+            NewIssue("Đăng nhập bằng Google chưa xong", todo, story, 13),
+            NewIssue("Đăng nhập bằng Google epic", done, epic, 13),
+            NewIssue("Đăng nhập bằng Google việc con", done, sub, 1),
+            NewIssue("Đăng nhập bằng Google đã xóa", done, story, 13, deleted: true));
+        deliveryDb.AcceptanceCriteria.Add(new AcceptanceCriteria { Id = Guid.NewGuid(), IssueId = historyIssues[0].Id, Content = "AC", CreatedAt = DateTime.UtcNow });
+        await deliveryDb.SaveChangesAsync();
+
+        var service = new StoryPointEstimationService(deliveryDb, planningDb, new HybridStoryPointEstimator());
+        var history = await service.LoadHistoryAsync(projectId);
+        Assert.Equal(20, history.Count);
+        Assert.All(history, h => Assert.Equal(5, h.StoryPoints));
+        Assert.Equal(1, history.Single(h => h.TaskId == historyIssues[0].Id.ToString()).AcceptanceCriteriaCount);
+
+        var proposal = new AiSprintProposalDto
+        {
+            Tasks =
+            [
+                new ProposedTaskDto { Id = "new", Title = "Đăng nhập bằng Google", Type = "Story", StoryPoints = 13 },
+                new ProposedTaskDto { Id = "kept", Title = "Đăng nhập bằng Google", Type = "Story", StoryPoints = 13 }
+            ]
+        };
+        await service.ApplyToProposalAsync(proposal, projectId, new HashSet<string> { "kept" });
+
+        Assert.Equal((5m, StoryPointMethods.WeightedKnn), (proposal.Tasks[0].StoryPoints, proposal.Tasks[0].StoryPointMethod));
+        Assert.Equal((13m, (string?)null), (proposal.Tasks[1].StoryPoints, proposal.Tasks[1].StoryPointMethod));
+        Assert.Equal(18m, proposal.TotalStoryPoints);
+    }
+
+    private sealed class TestPlanningDbContext(DbContextOptions<PlanningDbContext> options) : PlanningDbContext(options) { }
+    private sealed class TestDeliveryDbContext(DbContextOptions<DeliveryIntelligenceDbContext> options) : DeliveryIntelligenceDbContext(options) { }
 
     private static StoryPointHistoryItem History(string id, string title, double sp, string type = "Story") =>
         new(id, id, title, null, type, 0, 0, sp);

@@ -62,6 +62,7 @@ public class AiSprintDecompositionService : IAiSprintDecompositionService
     private readonly ITopsisTaskRanker _topsisRanker;
     private readonly IProjectPrioritizationService? _prioritizationService;
     private readonly ICpSatSprintAllocationSolver _cpSatSolver;
+    private readonly IStoryPointEstimationService? _storyPointEstimation;
 
     public AiSprintDecompositionService(
         IAiModelClient aiClient,
@@ -77,7 +78,8 @@ public class AiSprintDecompositionService : IAiSprintDecompositionService
         IBwmWeightSolver? bwmSolver = null,
         ITopsisTaskRanker? topsisRanker = null,
         IProjectPrioritizationService? prioritizationService = null,
-        ICpSatSprintAllocationSolver? cpSatSolver = null)
+        ICpSatSprintAllocationSolver? cpSatSolver = null,
+        IStoryPointEstimationService? storyPointEstimation = null)
     {
         _aiClient = aiClient;
         _vectorSearch = vectorSearch;
@@ -93,6 +95,7 @@ public class AiSprintDecompositionService : IAiSprintDecompositionService
         _topsisRanker = topsisRanker ?? new TopsisTaskRanker(_bwmSolver);
         _prioritizationService = prioritizationService;
         _cpSatSolver = cpSatSolver ?? new CpSatSprintAllocationSolver(new GroundedSuitabilityScorer());
+        _storyPointEstimation = storyPointEstimation;
     }
 
     public async Task ExecutePipelineAsync(
@@ -1286,6 +1289,8 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
         }
         _logger.LogInformation("[AiSprintDecomposition] Phân tích hoàn tất: {TaskCount} tasks, {StoryPoints} SP, {WarningCount} cảnh báo.", proposal.Tasks.Count, proposal.TotalStoryPoints, proposal.Warnings.Count);
 
+        // Story Point phải có trước TOPSIS (tiêu chí chi phí) và CP-SAT (giờ = SP × velocity).
+        await ApplyStoryPointEstimationAsync(proposal, scope.ProjectId, intent == "refine_proposal" ? existingProposal : null, cancellationToken);
         await ApplyBwmTopsisPrioritizationAsync(proposal, scope.ProjectId, activeConfig, cancellationToken);
 
         if (!string.IsNullOrWhiteSpace(teamCapacities))
@@ -1425,6 +1430,7 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                 : null;
             if (updated != null)
             {
+                await ApplyStoryPointEstimationAsync(updated, proposal.ProjectId, proposal, cancellationToken);
                 await ApplyBwmTopsisPrioritizationAsync(updated, proposal.ProjectId, activeConfig, cancellationToken);
                 ApplyCpSatTeamAllocation(updated, teamCapacities);
                 updated.Intent = "refine_proposal";
@@ -3730,6 +3736,24 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
             @"^(?:\[(?:Intent|Trợ lý)\s*:[^\]]*\]\s*)+",
             string.Empty,
             System.Text.RegularExpressions.RegexOptions.IgnoreCase).Trim();
+    }
+
+    private async Task ApplyStoryPointEstimationAsync(
+        AiSprintProposalDto proposal,
+        Guid projectId,
+        AiSprintProposalDto? previousProposal,
+        CancellationToken ct)
+    {
+        if (_storyPointEstimation == null || proposal.Tasks.Count == 0) return;
+        try
+        {
+            var keep = previousProposal?.Tasks.Select(t => t.Id).ToHashSet(StringComparer.Ordinal);
+            await _storyPointEstimation.ApplyToProposalAsync(proposal, projectId, keep, ct);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "[AiSprintDecomposition] Không thể ước lượng Story Point bằng LightGBM/KNN; giữ số AI đề xuất");
+        }
     }
 
     private async Task ApplyBwmTopsisPrioritizationAsync(
