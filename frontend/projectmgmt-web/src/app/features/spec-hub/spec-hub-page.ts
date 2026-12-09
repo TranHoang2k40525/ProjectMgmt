@@ -17,7 +17,7 @@ export interface SpecPreviewData {
   fileName?: string;
   extractedHtml?: string;
   rawText?: string;
-  sheets: XlsxSheet[];
+  sheets?: XlsxSheet[];
 }
 
 export interface OpenSpecTab {
