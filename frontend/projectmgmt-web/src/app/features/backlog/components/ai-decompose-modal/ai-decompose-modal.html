@@ -882,7 +882,7 @@
                 <span
                   class="inline-flex items-center px-1 py-0 rounded bg-sky-50 text-sky-700 border border-sky-200 text-[10px] font-mono font-semibold leading-tight"
                   [title]="task.storyPointReason || task.storyPointMethod">
-                  {{ task.storyPointMethod === 'LightGBM' ? 'GBM' : task.storyPointMethod === 'WeightedKNN' ? 'KNN' : 'AI' }}
+                  {{ storyPointMethodLabel(task.storyPointMethod) }}
                 </span>
                 }
               </div>
@@ -993,9 +993,16 @@
                 <!-- Subtask Story Points -->
                 <div class="cell-sp" (click)="$event.stopPropagation()">
                   <input type="number" min="0" max="10" class="sp-number-box" data-testid="ai-subtask-sp-input"
-                    [(ngModel)]="sub.storyPoints" (ngModelChange)="onTaskFieldChanged()" (blur)="persistProposalEdits()"
+                    [(ngModel)]="sub.storyPoints" (ngModelChange)="sub.storyPointMethod = null; onTaskFieldChanged()" (blur)="persistProposalEdits()"
                     aria-label="Story Points việc con" />
                   <span class="material-symbols-outlined sp-card-icon" aria-hidden="true">style</span>
+                  @if (sub.storyPointMethod) {
+                  <span
+                    class="inline-flex items-center px-1 py-0 rounded bg-sky-50 text-sky-700 border border-sky-200 text-[10px] font-mono font-semibold leading-tight"
+                    [title]="sub.storyPointReason || sub.storyPointMethod">
+                    {{ storyPointMethodLabel(sub.storyPointMethod) }}
+                  </span>
+                  }
                 </div>
 
                 <!-- Subtask Status Pill -->

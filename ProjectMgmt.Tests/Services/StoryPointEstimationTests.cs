@@ -174,12 +174,14 @@ public class StoryPointEstimationTests
             NewIssue("Đăng nhập bằng Google epic", done, epic, 13),
             NewIssue("Đăng nhập bằng Google việc con", done, sub, 1),
             NewIssue("Đăng nhập bằng Google đã xóa", done, story, 13, deleted: true));
+        deliveryDb.Issues.AddRange(Enumerable.Range(1, 20).Select(i => NewIssue($"Viết API đăng nhập phần {i}", done, sub, 2)));
         deliveryDb.AcceptanceCriteria.Add(new AcceptanceCriteria { Id = Guid.NewGuid(), IssueId = historyIssues[0].Id, Content = "AC", CreatedAt = DateTime.UtcNow });
         await deliveryDb.SaveChangesAsync();
 
         var service = new StoryPointEstimationService(deliveryDb, planningDb, new HybridStoryPointEstimator());
         var history = await service.LoadHistoryAsync(projectId);
         Assert.Equal(20, history.Count);
+        Assert.Equal(21, (await service.LoadHistoryAsync(projectId, subtasks: true)).Count); // 20 việc con + "việc con" đăng nhập
         Assert.All(history, h => Assert.Equal(5, h.StoryPoints));
         Assert.Equal(1, history.Single(h => h.TaskId == historyIssues[0].Id.ToString()).AcceptanceCriteriaCount);
 
@@ -187,8 +189,16 @@ public class StoryPointEstimationTests
         {
             Tasks =
             [
-                new ProposedTaskDto { Id = "new", Title = "Đăng nhập bằng Google", Type = "Story", StoryPoints = 13 },
-                new ProposedTaskDto { Id = "kept", Title = "Đăng nhập bằng Google", Type = "Story", StoryPoints = 13 }
+                new ProposedTaskDto
+                {
+                    Id = "new", Title = "Đăng nhập bằng Google", Type = "Story", StoryPoints = 13,
+                    Subtasks = [new ProposedSubTaskDto { Id = "new_1", Title = "Viết API đăng nhập", StoryPoints = 8 }]
+                },
+                new ProposedTaskDto
+                {
+                    Id = "kept", Title = "Đăng nhập bằng Google", Type = "Story", StoryPoints = 13,
+                    Subtasks = [new ProposedSubTaskDto { Id = "kept_1", Title = "Viết API đăng nhập", StoryPoints = 8 }]
+                }
             ]
         };
         await service.ApplyToProposalAsync(proposal, projectId, new HashSet<string> { "kept" });
@@ -196,6 +206,9 @@ public class StoryPointEstimationTests
         Assert.Equal((5m, StoryPointMethods.WeightedKnn), (proposal.Tasks[0].StoryPoints, proposal.Tasks[0].StoryPointMethod));
         Assert.Equal((13m, (string?)null), (proposal.Tasks[1].StoryPoints, proposal.Tasks[1].StoryPointMethod));
         Assert.Equal(18m, proposal.TotalStoryPoints);
+        // Việc con học riêng từ lịch sử việc con (2 SP), việc con của task giữ nguyên thì không đổi.
+        Assert.Equal((2, StoryPointMethods.WeightedKnn), (proposal.Tasks[0].Subtasks[0].StoryPoints, proposal.Tasks[0].Subtasks[0].StoryPointMethod));
+        Assert.Equal(8, proposal.Tasks[1].Subtasks[0].StoryPoints);
     }
 
     private sealed class TestPlanningDbContext(DbContextOptions<PlanningDbContext> options) : PlanningDbContext(options) { }

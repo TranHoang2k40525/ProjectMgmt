@@ -25,12 +25,13 @@ public sealed class StoryPointEstimationController(
     public async Task<IActionResult> GetStatus(Guid projectId, CancellationToken ct)
     {
         if (!await access.AllowsAsync(projectId)) return Denied();
-        var history = await estimationService.LoadHistoryAsync(projectId, ct);
+        var history = await estimationService.LoadHistoryAsync(projectId, subtasks: false, ct);
+        var subtaskHistory = await estimationService.LoadHistoryAsync(projectId, subtasks: true, ct);
         var options = new StoryPointEstimationOptions();
         var tier = history.Count >= options.MinHistoryForLightGbm ? StoryPointMethods.LightGbm
             : history.Count >= options.MinHistoryForKnn ? StoryPointMethods.WeightedKnn
             : StoryPointMethods.LlmFallback;
-        return Ok(new { historyCount = history.Count, defaultTier = tier, options });
+        return Ok(new { historyCount = history.Count, subtaskHistoryCount = subtaskHistory.Count, defaultTier = tier, options });
     }
 
     /// <summary>Ước lượng cho danh sách task, trả kèm láng giềng, ŷ trước khi làm tròn và lý do để đối chiếu giải tay.</summary>
@@ -43,7 +44,7 @@ public sealed class StoryPointEstimationController(
             return BadRequest(new { code = "INVALID_ESTIMATION_INPUT", message = $"Cần 1–{MaxTasksPerRequest} task, mỗi task có taskId và title." });
         }
 
-        return Ok(await estimationService.EstimateAsync(projectId, tasks, ct));
+        return Ok(await estimationService.EstimateAsync(projectId, tasks, subtasks: false, ct));
     }
 
     /// <summary>

@@ -154,6 +154,8 @@ public sealed class ProposedSubTaskDto
     public string Role { get; set; } = "Backend"; // Backend, Frontend, QA, DevOps
     public decimal EstimatedHours { get; set; } = 4;
     public int StoryPoints { get; set; } = 1;
+    public string? StoryPointMethod { get; set; }
+    public string? StoryPointReason { get; set; }
     public string Priority { get; set; } = "Medium";
     public string Status { get; set; } = "To Do";
     public string Description { get; set; } = string.Empty;

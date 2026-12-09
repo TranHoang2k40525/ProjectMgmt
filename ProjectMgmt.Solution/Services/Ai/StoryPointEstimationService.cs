@@ -9,8 +9,9 @@ namespace ProjectMgmt.Solution.Services.Ai;
 
 public interface IStoryPointEstimationService
 {
-    Task<IReadOnlyList<StoryPointHistoryItem>> LoadHistoryAsync(Guid projectId, CancellationToken ct = default);
-    Task<IReadOnlyList<StoryPointEstimate>> EstimateAsync(Guid projectId, IReadOnlyList<StoryPointQuery> queries, CancellationToken ct = default);
+    /// <param name="subtasks">true: lịch sử việc con (thang điểm riêng); false: task chính (bỏ Epic và việc con).</param>
+    Task<IReadOnlyList<StoryPointHistoryItem>> LoadHistoryAsync(Guid projectId, bool subtasks = false, CancellationToken ct = default);
+    Task<IReadOnlyList<StoryPointEstimate>> EstimateAsync(Guid projectId, IReadOnlyList<StoryPointQuery> queries, bool subtasks = false, CancellationToken ct = default);
     /// <param name="keepTaskIds">Task đã có từ lượt trước (người dùng có thể đã chỉnh SP): giữ nguyên, không ước lượng lại.</param>
     Task ApplyToProposalAsync(AiSprintProposalDto proposal, Guid projectId, IReadOnlySet<string>? keepTaskIds = null, CancellationToken ct = default);
 }
@@ -26,7 +27,7 @@ public sealed class StoryPointEstimationService(
     // shortcut: chỉ lấy 2000 task gần nhất và train lại mỗi lần gọi; 2.000 task mất ~2,4s; dự án lớn hơn thì cache mô hình theo dự án.
     private const int MaxHistory = 2000;
 
-    public async Task<IReadOnlyList<StoryPointHistoryItem>> LoadHistoryAsync(Guid projectId, CancellationToken ct = default)
+    public async Task<IReadOnlyList<StoryPointHistoryItem>> LoadHistoryAsync(Guid projectId, bool subtasks = false, CancellationToken ct = default)
     {
         var doneStatusIds = await planningDb.WorkflowStatuses.AsNoTracking()
             .Where(s => s.ProjectId == projectId && (s.IsDone || s.Category == "Done"))
@@ -34,24 +35,28 @@ public sealed class StoryPointEstimationService(
             .ToListAsync(ct);
         if (doneStatusIds.Count == 0) return [];
 
-        var types = await planningDb.IssueTypes.AsNoTracking()
-            .Where(t => t.ProjectId == projectId)
-            .ToDictionaryAsync(t => t.Id, t => new { t.Name, t.IsSubtask }, ct);
+        // Epic và việc con có thang điểm khác task chính nên học riêng; Epic không bao giờ dùng.
+        var types = (await planningDb.IssueTypes.AsNoTracking()
+                .Where(t => t.ProjectId == projectId)
+                .Select(t => new { t.Id, t.Name, t.IsSubtask })
+                .ToListAsync(ct))
+            .Where(t => !IsEpic(t.Name) && (t.IsSubtask || IsSubtaskName(t.Name)) == subtasks)
+            .ToDictionary(t => t.Id, t => t.Name);
+        if (types.Count == 0) return [];
+        var typeIds = types.Keys.ToList();
         var projectKey = await planningDb.Projects.AsNoTracking()
             .Where(p => p.Id == projectId)
             .Select(p => p.ProjectKey)
             .FirstOrDefaultAsync(ct);
 
         var issues = await deliveryDb.Issues.AsNoTracking()
-            .Where(i => i.ProjectId == projectId && !i.IsDeleted && doneStatusIds.Contains(i.StatusId)
+            .Where(i => i.ProjectId == projectId && !i.IsDeleted && doneStatusIds.Contains(i.StatusId) && typeIds.Contains(i.IssueTypeId)
                 && i.StoryPoints > 0 && i.StoryPoints <= 21)
             .OrderByDescending(i => i.ResolvedAt ?? i.UpdatedAt ?? i.CreatedAt)
             .Take(MaxHistory)
             .Select(i => new { i.Id, i.IssueNumber, i.Title, i.Description, i.IssueTypeId, i.StoryPoints })
             .ToListAsync(ct);
 
-        // Epic và việc con có thang điểm khác task chính nên không dùng làm dữ liệu học.
-        issues = issues.Where(i => types.TryGetValue(i.IssueTypeId, out var t) && !t.IsSubtask && !IsEpicOrSubtask(t.Name)).ToList();
         var ids = issues.Select(i => i.Id).ToList();
 
         var acCounts = await deliveryDb.AcceptanceCriteria.AsNoTracking()
@@ -70,7 +75,7 @@ public sealed class StoryPointEstimationService(
                 projectKey == null ? null : $"{projectKey}-{i.IssueNumber}",
                 i.Title,
                 i.Description,
-                types[i.IssueTypeId].Name,
+                types[i.IssueTypeId],
                 acCounts.GetValueOrDefault(i.Id),
                 subtaskCounts.GetValueOrDefault(i.Id),
                 (double)i.StoryPoints!.Value))
@@ -80,9 +85,10 @@ public sealed class StoryPointEstimationService(
     public async Task<IReadOnlyList<StoryPointEstimate>> EstimateAsync(
         Guid projectId,
         IReadOnlyList<StoryPointQuery> queries,
+        bool subtasks = false,
         CancellationToken ct = default)
     {
-        var history = await LoadHistoryAsync(projectId, ct);
+        var history = await LoadHistoryAsync(projectId, subtasks, ct);
         return estimator.EstimateBatch(queries, history);
     }
 
@@ -100,7 +106,7 @@ public sealed class StoryPointEstimationService(
                 t.Subtasks.Count,
                 t.StoryPoints > 0 ? (double)t.StoryPoints : null))
             .ToList();
-        var byId = (await EstimateAsync(projectId, queries, ct)).ToDictionary(e => e.TaskId, StringComparer.Ordinal);
+        var byId = (await EstimateAsync(projectId, queries, subtasks: false, ct)).ToDictionary(e => e.TaskId, StringComparer.Ordinal);
 
         foreach (var task in targets)
         {
@@ -110,12 +116,28 @@ public sealed class StoryPointEstimationService(
             task.StoryPointReason = estimate.Reason;
         }
 
+        // Việc con của task mới ước lượng theo lịch sử việc con (không lọc loại việc vì cả kho đã là việc con).
+        var subtasks = targets.SelectMany(t => t.Subtasks).ToList();
+        if (subtasks.Count > 0)
+        {
+            var subQueries = subtasks.Select(s => new StoryPointQuery(
+                    s.Id, s.Title, s.Description, null, s.AcceptanceCriteria.Count, 0, s.StoryPoints > 0 ? s.StoryPoints : null))
+                .ToList();
+            var subById = (await EstimateAsync(projectId, subQueries, subtasks: true, ct)).ToDictionary(e => e.TaskId, StringComparer.Ordinal);
+            foreach (var sub in subtasks)
+            {
+                if (!subById.TryGetValue(sub.Id, out var estimate)) continue;
+                sub.StoryPoints = estimate.StoryPoints;
+                sub.StoryPointMethod = estimate.Method;
+                sub.StoryPointReason = estimate.Reason;
+            }
+        }
+
         proposal.TotalStoryPoints = proposal.Tasks.Sum(t => t.StoryPoints);
     }
 
-    private static bool IsEpicOrSubtask(string? typeName)
-    {
-        var name = (typeName ?? string.Empty).Replace("-", string.Empty).Replace(" ", string.Empty);
-        return name.Equals("Epic", StringComparison.OrdinalIgnoreCase) || name.Contains("Subtask", StringComparison.OrdinalIgnoreCase);
-    }
+    private static bool IsEpic(string name) => name.Trim().Equals("Epic", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsSubtaskName(string name) =>
+        name.Replace("-", string.Empty).Replace(" ", string.Empty).Contains("Subtask", StringComparison.OrdinalIgnoreCase);
 }
