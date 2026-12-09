@@ -211,14 +211,14 @@ export class AppShellComponent {
   readonly currentBoardTabTitle = computed(() => {
     const p = this.activeProject();
     // 1. Ưu tiên tên Tab / Tên Workflow mà người dùng đã chọn áp dụng
-    if ((p as any)?.boardTabTitle) return (p as any).boardTabTitle;
-    if ((p as any)?.workflowName) {
-      const w = (p as any).workflowName.replace(/^Bảng\s+/i, '').trim();
+    if (p?.boardTabTitle) return p.boardTabTitle;
+    if (p?.workflowName) {
+      const w = p.workflowName.replace(/^Bảng\s+/i, '').trim();
       if (w) return w;
     }
     // 2. Tiếp theo từ tên Board thực tế trong cơ sở dữ liệu
-    if ((p as any)?.boardName) {
-      const trimmed = (p as any).boardName.replace(/^Bảng\s+/i, '').trim();
+    if (p?.boardName) {
+      const trimmed = p.boardName.replace(/^Bảng\s+/i, '').trim();
       if (trimmed) return trimmed;
     }
     // 3. Kiểm tra lưu vết trong localStorage hoặc sessionStorage theo dự án
@@ -233,8 +233,8 @@ export class AppShellComponent {
       if (saved) return saved.replace(/^Bảng\s+/i, '').trim();
     }
     // 4. Fallback theo loại quy trình quản lý
-    if ((p as any)?.managementType === 'Kanban' || p?.type === 'Kanban') return 'Kanban';
-    if ((p as any)?.managementType) return (p as any).managementType;
+    if (p?.managementType === 'Kanban' || p?.type === 'Kanban') return 'Kanban';
+    if (p?.managementType) return p.managementType;
     return 'Scrum';
   });
 
