@@ -1518,22 +1518,21 @@ export class ProjectManagementService {
     const isKanban = templateId.toLowerCase().includes('kanban') || resolvedTitle.toLowerCase().includes('kanban');
     const mType = isKanban ? 'Kanban' : 'Scrum';
 
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(`projectmgmt.workflow-template.${projectId}`, templateId);
-      localStorage.setItem(`projectmgmt.workflow-template.${projectId.toLowerCase()}`, templateId);
-      localStorage.setItem(`projectmgmt.workflow-name.${projectId}`, tabTitle);
-      localStorage.setItem(`projectmgmt.workflow-name.${projectId.toLowerCase()}`, tabTitle);
-    }
-    if (typeof sessionStorage !== 'undefined') {
-      sessionStorage.setItem(`projectmgmt.workflow-template.${projectId}`, templateId);
-      sessionStorage.setItem(`projectmgmt.workflow-template.${projectId.toLowerCase()}`, templateId);
-      sessionStorage.setItem(`projectmgmt.workflow-name.${projectId}`, tabTitle);
-      sessionStorage.setItem(`projectmgmt.workflow-name.${projectId.toLowerCase()}`, tabTitle);
-    }
-
     return this.http.post<ProjectStatus[]>(`${this.baseUrl}/projects/${projectId}/workflow/template`, { templateId, templateName: resolvedTitle }).pipe(
       tap(statuses => {
-        this.currentProject.update(p => ({
+        // Cache only a confirmed workflow; blocked storage must not undo API success.
+        for (const kind of ['localStorage', 'sessionStorage'] as const) {
+          try {
+            const storage = typeof window !== 'undefined' ? window[kind] : undefined;
+            for (const id of new Set([projectId, projectId.toLowerCase()])) {
+              storage?.setItem(`projectmgmt.workflow-template.${id}`, templateId);
+              storage?.setItem(`projectmgmt.workflow-name.${id}`, tabTitle);
+            }
+          } catch {
+            // The in-memory project still reflects the persisted server workflow.
+          }
+        }
+        this.currentProject.update(p => p.id === projectId ? ({
           ...p,
           type: mType,
           managementType: mType,
@@ -1541,7 +1540,7 @@ export class ProjectManagementService {
           boardTabTitle: tabTitle,
           workflowName: tabTitle,
           workflowTemplateId: templateId
-        }));
+        }) : p);
 
         this.allProjectsList.update(list => list.map(item => item.id === projectId ? {
           ...item,
@@ -1553,8 +1552,10 @@ export class ProjectManagementService {
           workflowTemplateId: templateId
         } : item));
 
-        this.projectStatuses.set(this.sortStatuses(statuses));
-        this.loadWorkspace(projectId);
+        if (this.currentProject().id === projectId) {
+          this.projectStatuses.set(this.sortStatuses(statuses));
+          this.loadWorkspace(projectId);
+        }
       })
     );
   }
