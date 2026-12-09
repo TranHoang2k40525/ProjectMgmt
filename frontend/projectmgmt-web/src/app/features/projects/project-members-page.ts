@@ -1,10 +1,8 @@
 import { Component, ElementRef, Input, OnDestroy, OnInit, inject, signal, computed, effect } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { HttpClient } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { gsap } from 'gsap';
-import { environment } from '../../../environments/environment';
 import { RbacApi } from '../../core/api/rbac.api';
 import { ProjectManagementService, ProjectMember, UserDisplayInfo } from '../../core/services/project-management.service';
 import { ToastService } from '../../core/services/toast.service';
