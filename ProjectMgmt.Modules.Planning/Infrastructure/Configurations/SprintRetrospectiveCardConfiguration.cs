@@ -13,7 +13,8 @@ public class SprintRetrospectiveCardConfiguration : IEntityTypeConfiguration<Spr
         builder.HasKey(e => e.Id).HasName("PRIMARY");
 
         builder.Property(e => e.Id).HasColumnType("char(36)").IsRequired();
-        builder.Property(e => e.SprintId).HasColumnType("char(36)").IsRequired();
+        builder.Property(e => e.SprintId).HasColumnType("char(36)").IsRequired()
+            .HasCharSet("utf8mb4").UseCollation("utf8mb4_0900_ai_ci");
         builder.Property(e => e.ColumnType).HasColumnType("varchar(20)").IsRequired();
         builder.Property(e => e.Content).HasColumnType("text").IsRequired();
         builder.Property(e => e.IsAnonymous).HasColumnType("tinyint(1)").HasDefaultValue(false);

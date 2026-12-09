@@ -142,9 +142,9 @@ export class AiQuickActionService {
         this.errorMessage.set('Kết nối AI kết thúc trước khi nhận được đề xuất staged trên Redis.');
         this.phase.set('error');
       }
-    } catch (err: any) {
-      if (err?.name !== 'AbortError') {
-        this.errorMessage.set(err?.message || 'Lỗi kết nối tới Trợ Lý AI.');
+    } catch (err: unknown) {
+      if (!(err instanceof Error && err.name === 'AbortError')) {
+        this.errorMessage.set(err instanceof Error && err.message ? err.message : 'Lỗi kết nối tới Trợ Lý AI.');
         this.phase.set('error');
       }
     } finally {
@@ -289,3 +289,4 @@ export class AiQuickActionService {
     }
   }
 }
+

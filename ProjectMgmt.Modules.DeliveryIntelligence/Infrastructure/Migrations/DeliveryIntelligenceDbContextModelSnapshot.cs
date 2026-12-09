@@ -2298,7 +2298,8 @@ namespace DeliveryIntelligence.Infrastructure.Migrations
                         .WithMany("Memories")
                         .HasForeignKey("ConversationSessionId")
                         .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .IsRequired()
+                        .HasConstraintName("FK_AiConvMemory_Session");
 
                     b.Navigation("Session");
                 });

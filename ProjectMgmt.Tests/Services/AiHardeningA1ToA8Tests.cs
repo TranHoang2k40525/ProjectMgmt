@@ -29,8 +29,8 @@ using ProjectMgmt.Solution.McpServers;
 using ProjectMgmt.Solution.Security;
 using ProjectMgmt.Solution.Services.Ai;
 using Xunit;
-using McpProgram = ProjectMgmt.McpServer.Program;
-using McpScopeAuthContext = ProjectMgmt.McpServer.McpScopeAuthContext;
+using McpProgram = ProjectMgmt.Solution.McpServers.McpStdioServer;
+using McpScopeAuthContext = ProjectMgmt.Solution.McpServers.McpScopeAuthContext;
 
 namespace ProjectMgmt.Tests.Services;
 
@@ -622,6 +622,21 @@ public class AiHardeningA1ToA8Tests
                 ["arguments"] = args
             }
         };
+
+        // 0. Kiểm tra handshake initialize & tools/list trả về đầy đủ 8 công cụ từ IMcpToolRegistry hợp nhất
+        var initResp = await McpProgram.ProcessJsonRpcRequestAsync(
+            new JsonObject { ["jsonrpc"] = "2.0", ["id"] = 100, ["method"] = "initialize", ["params"] = new JsonObject() },
+            new McpScopeAuthContext(null, null, new HashSet<Guid>(), null, null),
+            MakePlan, MakeDel, MakeId);
+        Assert.Equal("2024-11-05", initResp?["result"]?["protocolVersion"]?.GetValue<string>());
+
+        var toolsListResp = await McpProgram.ProcessJsonRpcRequestAsync(
+            new JsonObject { ["jsonrpc"] = "2.0", ["id"] = 101, ["method"] = "tools/list", ["params"] = new JsonObject() },
+            new McpScopeAuthContext(null, null, new HashSet<Guid>(), null, null),
+            MakePlan, MakeDel, MakeId);
+        var toolsArray = toolsListResp?["result"]?["tools"]?.AsArray();
+        Assert.NotNull(toolsArray);
+        Assert.Equal(8, toolsArray!.Count);
 
         // 1. Không cấu hình danh tính phạm vi -> bị chặn -32001
         var noAuth = new McpScopeAuthContext(null, null, new HashSet<Guid>(), null, null);

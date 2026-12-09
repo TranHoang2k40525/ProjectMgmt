@@ -7,7 +7,6 @@ import { WorkspaceDataSource } from '../../data/workspace-data-source';
 import { ToastService } from '../../../../core/services/toast.service';
 import { ConfirmDialogService } from '../../../../core/services/confirm-dialog.service';
 import { workspaceErrorMessage } from '../../workspace-error';
-import { UI } from '../../components/ui-classes';
 
 @Component({
   selector: 'app-org-general-settings',
@@ -119,7 +118,8 @@ export class OrgGeneralSettingsComponent {
           next: () => {
             this.isDeleting.set(false);
             this.toast.success('Đã xóa tổ chức', `Tổ chức "${current.name}" đã được xóa thành công.`);
-            this.context.currentOrg.set(null);
+            this.context.removeOrganization(current.id);
+            this.context.refreshOrganizations().subscribe({ error: () => undefined });
             void this.router.navigate(['/for-you']);
           },
           error: error => {

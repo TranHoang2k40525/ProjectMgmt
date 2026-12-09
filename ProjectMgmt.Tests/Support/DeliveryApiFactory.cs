@@ -1,13 +1,18 @@
 using System.Security.Claims;
 using System.Text.Encodings.Web;
+using DeliveryIntelligence.Infrastructure;
+using IdentityExperience.Infrastructure;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using MySqlConnector;
+using Planning.Infrastructure;
 
 namespace ProjectMgmt.Tests.Support;
 
@@ -42,6 +47,15 @@ public class DeliveryApiFactory(MySqlTestDatabase database) : WebApplicationFact
         builder.UseSetting("ConnectionStrings:ProjectMgmt", database.ConnectionString);
         builder.ConfigureTestServices(services =>
         {
+            // Local JSON and environment settings must never redirect a test to a real database.
+            services.RemoveAll<IdentityExperienceDbContext>();
+            services.RemoveAll<PlanningDbContext>();
+            services.RemoveAll<DeliveryIntelligenceDbContext>();
+            services.RemoveAll<MySqlConnection>();
+            services.AddScoped(_ => database.CreateIdentityContext());
+            services.AddScoped(_ => database.CreatePlanningContext());
+            services.AddScoped(_ => database.CreateDeliveryContext());
+            services.AddScoped(_ => new MySqlConnection(database.ConnectionString));
             services.AddDataProtection().UseEphemeralDataProtectionProvider();
             if (RegisterWorkflowFake)
             {

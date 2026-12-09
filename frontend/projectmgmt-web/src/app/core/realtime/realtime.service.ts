@@ -7,7 +7,7 @@ import { TOKEN_STORE } from '../auth/token-store';
 export class RealtimeService {
   private readonly tokenStore = inject(TOKEN_STORE, { optional: true });
   private connection: HubConnection | null = null;
-  private readonly handlers = new Map<string, Set<(payload: any) => void>>();
+  private readonly handlers = new Map<string, Map<object, (payload: unknown) => void>>();
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   readonly state = signal<HubConnectionState>(HubConnectionState.Disconnected);
 
@@ -27,7 +27,7 @@ export class RealtimeService {
 
     // Attach all registered handlers to this connection
     for (const [eventName, callbacks] of this.handlers.entries()) {
-      for (const cb of callbacks) {
+      for (const cb of callbacks.values()) {
         this.connection.on(eventName, cb);
       }
     }
@@ -55,18 +55,24 @@ export class RealtimeService {
   }
 
   on<T>(eventName: string, handler: (payload: T) => void): () => void {
-    let set = this.handlers.get(eventName);
-    if (!set) {
-      set = new Set();
-      this.handlers.set(eventName, set);
+    let callbacks = this.handlers.get(eventName);
+    if (!callbacks) {
+      callbacks = new Map();
+      this.handlers.set(eventName, callbacks);
     }
-    if (!set.has(handler)) {
-      set.add(handler);
-      this.connection?.on(eventName, handler);
+    if (!callbacks.has(handler)) {
+      // SignalR supplies untyped JSON; each subscriber declares its event contract.
+      const callback = (payload: unknown) => handler(payload as T);
+      callbacks.set(handler, callback);
+      this.connection?.on(eventName, callback);
     }
     return () => {
-      set?.delete(handler);
-      this.connection?.off(eventName, handler);
+      const callback = callbacks.get(handler);
+      if (callback) {
+        callbacks.delete(handler);
+        this.connection?.off(eventName, callback);
+        if (callbacks.size === 0) this.handlers.delete(eventName);
+      }
     };
   }
 

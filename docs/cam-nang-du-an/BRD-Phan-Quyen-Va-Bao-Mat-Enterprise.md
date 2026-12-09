@@ -21,6 +21,7 @@ Hệ thống thiết lập nguyên tắc phân quyền từ trên xuống nghiê
 
 ### 2.2. Tiêu chuẩn Bảo mật Tuyệt đối (Zero-Secret-Leakage Rule)
 - Nghiêm cấm hardcode bất kỳ secret, mật khẩu cơ sở dữ liệu, API keys (Gemini, Claude, OpenAI), SMTP password hay token bí mật vào repository.
+- **Chủ tổ chức (Org Owner)**: Toàn quyền quản trị tổ chức (`WorkspaceController` & `OrganizationsController`), mời/gỡ thành viên, cấu hình mẫu workflow tổ chức và quyền xóa vĩnh viễn tổ chức (cùng `SystemAdmin`). Tổ chức mới tạo chỉ chứa đúng Chủ tổ chức (tính năng tự động seed tài khoản test khi khởi động và MSW mock DB đã được tắt hoàn toàn).
 - Toàn bộ thông tin nhạy cảm ở môi trường cục bộ lưu trữ trong `appsettings.Local.json` hoặc `.env` (được bảo vệ bởi `.gitignore`).
 - Các phản hồi và log hệ thống phải chủ động che giấu (masking) thông tin mật khẩu và mã token.
 

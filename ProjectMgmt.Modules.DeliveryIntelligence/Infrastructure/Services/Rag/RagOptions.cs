@@ -37,7 +37,7 @@ public sealed class RagOptions
 
 public sealed class RagEndpointOptions
 {
-    /// <summary>Tên nhà cung cấp, chỉ để ghi log (OpenAi, Ollama...).</summary>
+    /// <summary>Provider name. OpenAi requires an API key; local providers may omit it.</summary>
     public string Provider { get; set; } = string.Empty;
     /// <summary>Gốc API, ví dụ ".../v1"; lấy từ appsettings.</summary>
     public string Endpoint { get; set; } = string.Empty;
@@ -52,7 +52,9 @@ public sealed class RagEndpointOptions
     public bool IsConfigured =>
         Uri.TryCreate(Endpoint, UriKind.Absolute, out var uri)
         && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
-        && !string.IsNullOrWhiteSpace(Model);
+        && !string.IsNullOrWhiteSpace(Model)
+        && (!string.Equals(Provider, "OpenAi", StringComparison.OrdinalIgnoreCase)
+            || (!string.IsNullOrWhiteSpace(ApiKey) && !ApiKey.StartsWith("YOUR_", StringComparison.OrdinalIgnoreCase)));
 
     /// <summary>{Endpoint}/{path}, giữ nguyên đường dẫn gốc (ví dụ /v1).</summary>
     public Uri Resolve(string path) => new(new Uri(Endpoint.TrimEnd('/') + "/"), path);

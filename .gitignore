@@ -74,3 +74,6 @@ tests/**/*.webp
 !docs/**/*.svg
 !frontend/projectmgmt-web/public/**
 !frontend/projectmgmt-web/src/assets/**
+
+# Rendered Full HD defense videos (kept locally, excluded from Git due to >100MB size limit)
+docs/thuyet-trinh-do-an/*.mp4

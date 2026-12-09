@@ -46,7 +46,18 @@ using ProjectMgmt.Solution.McpServers;
 using ProjectMgmt.Solution.Services.Ai;
 using ProjectMgmt.Solution.Services.Ai.Adapters;
 
-var builder = WebApplication.CreateBuilder(args);
+var isMcpStdioMode = McpStdioServer.ShouldRunStdioMode(args);
+var hostArgs = isMcpStdioMode
+    ? args.Where(a => !string.Equals(a, "--mcp-stdio", StringComparison.OrdinalIgnoreCase)
+                   && !string.Equals(a, "--mcp", StringComparison.OrdinalIgnoreCase)).ToArray()
+    : args;
+var builder = isMcpStdioMode
+    ? WebApplication.CreateBuilder(new WebApplicationOptions
+    {
+        Args = hostArgs,
+        ContentRootPath = McpStdioServer.ResolveContentRootPath()
+    })
+    : WebApplication.CreateBuilder(hostArgs);
 
 builder.Configuration
     .AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true)
@@ -58,17 +69,24 @@ var logFilePath = Path.Combine(
     "Logs",
     "ProjectMgmt-.log");
 
-builder.Host.UseSerilog((context, services, loggerConfiguration) => loggerConfiguration
-    .ReadFrom.Configuration(context.Configuration)
-    .ReadFrom.Services(services)
-    .Enrich.FromLogContext()
-    .WriteTo.Console(formatProvider: CultureInfo.InvariantCulture)
-    .WriteTo.File(
-        logFilePath,
-        rollingInterval: RollingInterval.Day,
-        retainedFileCountLimit: 14,
-        formatProvider: CultureInfo.InvariantCulture,
-        shared: true));
+builder.Host.UseSerilog((context, services, loggerConfiguration) =>
+{
+    loggerConfiguration
+        .ReadFrom.Configuration(context.Configuration)
+        .ReadFrom.Services(services)
+        .Enrich.FromLogContext()
+        .WriteTo.File(
+            logFilePath,
+            rollingInterval: RollingInterval.Day,
+            retainedFileCountLimit: 14,
+            formatProvider: CultureInfo.InvariantCulture,
+            shared: true);
+
+    if (!isMcpStdioMode)
+    {
+        loggerConfiguration.WriteTo.Console(formatProvider: CultureInfo.InvariantCulture);
+    }
+});
 
 var connectionString = builder.Configuration.GetConnectionString("ProjectMgmt");
 if (string.IsNullOrWhiteSpace(connectionString))
@@ -395,7 +413,8 @@ builder.Services.AddScoped<IVectorSearchService>(sp => new ResilientVectorSearch
     sp.GetRequiredService<IExternalVectorSearchProvider>(),
     sp.GetRequiredService<ISpecKeywordFallbackProvider>(),
     circuitBreaker: null,
-    qdrantEnabled: sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<RagOptions>>().Value.IsSearchReady,
+    qdrantEnabled: sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<RagOptions>>().Value.IsSearchReady
+        || sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<QdrantOptions>>().Value.Enabled,
     timeout: TimeSpan.FromSeconds(Math.Max(5, builder.Configuration.GetValue<int?>("Rag:Embedding:TimeoutSeconds") ?? 30)),
     logger: sp.GetService<ILogger<ResilientVectorSearchService>>()));
 builder.Services.AddScoped<IAiTraceService, ResilientTraceService>();
@@ -407,8 +426,14 @@ builder.Services.AddHttpClient("AiClient", client =>
     client.Timeout = TimeSpan.FromSeconds(180);
 });
 builder.Services.AddScoped<IAiModelClient, MultiProviderAiModelClient>();
-builder.Services.AddScoped<IExternalStagingProvider, StackExchangeRedisStagingProvider>();
-builder.Services.AddScoped<IExternalVectorSearchProvider, MySqlVectorSearchProvider>();
+// Đăng ký Singleton cho Redis Staging Provider để ConnectionMultiplexer dùng chung toàn ứng dụng, tránh socket exhaustion
+builder.Services.AddSingleton<IExternalStagingProvider, StackExchangeRedisStagingProvider>();
+builder.Services.AddScoped<QdrantVectorSearchProvider>();
+builder.Services.AddScoped<MySqlVectorSearchProvider>();
+builder.Services.AddScoped<IExternalVectorSearchProvider>(sp =>
+    sp.GetRequiredService<RagOptions>().IsSearchReady
+        ? sp.GetRequiredService<MySqlVectorSearchProvider>()
+        : sp.GetRequiredService<QdrantVectorSearchProvider>());
 builder.Services.AddScoped<IExternalTraceExporter, LangfuseTraceExporter>();
 builder.Services.AddScoped<ISpecKeywordFallbackProvider, SpecHubKeywordFallbackProvider>();
 
@@ -423,6 +448,12 @@ builder.Services.AddScoped<IMcpToolRegistry, McpToolRegistry>();
 // --- Document Text Extractor & Sprint Decomposition Pipeline (Milestone M2 & M3) ---
 builder.Services.AddSingleton<IAiTokenUsageTracker, AiTokenUsageTracker>();
 builder.Services.AddSingleton<IPromptTemplateService, PromptTemplateService>();
+builder.Services.AddSingleton<Planning.Application.Prioritization.IBwmWeightSolver, Planning.Application.Prioritization.BwmWeightSolver>();
+builder.Services.AddSingleton<Planning.Application.Prioritization.ITopsisTaskRanker, Planning.Application.Prioritization.TopsisTaskRanker>();
+builder.Services.AddScoped<IProjectPrioritizationService, ProjectPrioritizationService>();
+builder.Services.AddSingleton<Planning.Application.Allocation.IGroundedSuitabilityScorer, Planning.Application.Allocation.GroundedSuitabilityScorer>();
+builder.Services.AddSingleton<Planning.Application.Allocation.ICpSatSprintAllocationSolver, Planning.Application.Allocation.CpSatSprintAllocationSolver>();
+builder.Services.AddScoped<ISprintAllocationService, SprintAllocationService>();
 builder.Services.AddScoped<IAiDocumentTextExtractor, AiDocumentTextExtractor>();
 builder.Services.AddScoped<IAiConversationSessionStore, AiConversationSessionStore>();
 builder.Services.AddScoped<IAiSprintDecompositionService, AiSprintDecompositionService>();
@@ -431,6 +462,13 @@ builder.Services.AddScoped<IAiTaskQuickActionService, AiTaskQuickActionService>(
 
 var app = builder.Build();
 
+if (isMcpStdioMode)
+{
+    await McpStdioServer.RunAsync(app.Services, app.Configuration);
+    return;
+}
+
+if (!builder.Configuration.GetValue<bool>("LocalDevelopment:SkipStartupSeed"))
 using (var scope = app.Services.CreateScope())
 {
     try
@@ -506,7 +544,7 @@ CREATE TABLE IF NOT EXISTS SprintMessage (
             Log.Warning(ex, "Could not ensure SprintMessage table exists");
         }
 
-        await TestAccountSeeder.SeedAsync(scope.ServiceProvider);
+        // Đã tắt tự động seed tài khoản test khi khởi động để tránh chèn thành viên và dữ liệu mẫu vào tổ chức/dự án thật.
     }
     catch
     {

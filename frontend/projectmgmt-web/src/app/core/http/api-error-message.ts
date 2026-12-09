@@ -12,7 +12,7 @@ export function apiErrorMessage(error: unknown, fallback: string): string {
 
   const body = value['error'] && typeof value['error'] === 'object'
     ? value['error'] as Record<string, unknown> : value;
-  for (const key of ['detail', 'title', 'message']) {
+  for (const key of ['detail', 'title', 'message', 'error']) {
     const v = body[key];
     if (typeof v === 'string' && v) {
       if (v.includes('Http failure response for')) {

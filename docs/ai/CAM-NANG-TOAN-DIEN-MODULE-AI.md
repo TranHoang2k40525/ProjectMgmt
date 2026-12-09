@@ -14,6 +14,8 @@
 5. [Phần V: Cơ chế RAG, Spec Hub Grounding & Điều hướng Phân đoạn Chuyên sâu](#phan-v-co-che-rag-spec-hub-grounding-va-dieu-huong-phan-doan-chuyen-sau)
 6. [Phần VI: Kiến trúc Giao thức MCP (Model Context Protocol) & Bộ Công cụ Hệ thống](#phan-vi-kien-truc-giao-thuc-mcp-model-context-protocol-va-bo-cong-cu-he-thong)
 7. [Phần VII: Cẩm nang Tra cứu & Bộ câu hỏi Trả lời Phản biện Bảo vệ Chuyên sâu](#phan-vii-cam-nang-tra-cuu-va-bo-cau-hoi-tra-loi-phan-bien-bao-ve-chuyen-sau)
+8. [Phần VIII: Chuyên đề 7 - Bài toán Xếp hạng Ưu tiên Đa tiêu chí (BWM + TOPSIS)](#phan-viii-chuyen-de-7-bai-toan-xep-hang-uu-tien-da-tieu-chi-bwm-topsis)
+9. [Phần IX: Chuyên đề 8 - Bài toán Điều phối Nhân sự Tối ưu Sprint (OR-Tools CP-SAT)](#phan-ix-chuyen-de-8-bai-toan-dieu-phoi-nhan-su-toi-uu-sprint-or-tools-cp-sat)
 
 ---
 
@@ -41,7 +43,7 @@ Tài liệu được thiết kế theo tiêu chí **"Đọc một lần - Nắm 
 
 ## 2. Bản đồ Cấu trúc Tài liệu (Documentation Index)
 
-Bộ tài liệu được tổ chức thành 7 chuyên đề chuyên sâu, liền mạch và có liên kết chéo:
+Bộ tài liệu được tổ chức thành 8 chuyên đề chuyên sâu + 1 phần tổng quan điều hướng, liền mạch và có liên kết chéo:
 
 ```mermaid
 flowchart TD
@@ -51,6 +53,8 @@ flowchart TD
     Index --> D4["Chuyên đề 4: Tạo sinh Tăng cường Truy xuất (RAG) & Kho Đặc tả"]
     Index --> D5["Chuyên đề 5: Kiến trúc Giao thức Mở rộng & Danh mục Công cụ"]
     Index --> D6["Chuyên đề 6: Cẩm nang Tra cứu & Trả lời Phản biện Chuyên sâu"]
+    Index --> D7["Chuyên đề 7: Xếp hạng Ưu tiên Đa tiêu chí"]
+    Index --> D8["Chuyên đề 8: Điều phối Nhân sự Tối ưu CP-SAT"]
 ```
 
 ### Danh mục các chuyên đề chi tiết:
@@ -93,6 +97,15 @@ flowchart TD
    - "Tại sao Trợ Lý AI không gọi MCP tràn lan và dùng chỉ mục `#mem-X` thế nào?"
    - "Làm thế nào chứng minh hệ thống đang gọi AI thật 100% & Redis + MySQL hoạt động đồng bộ?"
 
+7. [**Chuyên đề 7: Bài toán Xếp hạng Ưu tiên Đa tiêu chí (BWM + TOPSIS)**](./07-xep-hang-uu-tien-bwm-topsis.md)
+   - Mô hình Ra quyết định Đa tiêu chí (MCDM) giải trọng số BWM bằng Two-Phase Simplex (`CR^I <= 0.10`) và xếp hạng khoảng cách hình học 6 bước TOPSIS cho 4 tiêu chí Scrum chuẩn (`BusinessValue`, `TimeCriticality`, `RiskReduction`, `StoryPoints`).
+   - Chứng minh ổn định thứ hạng trước nhiễu ước lượng Story Points (Kendall's $\tau = 1.0$) so với Baseline WSJF và đối chứng bài giải tay.
+   - Chạy tự động hoàn toàn bên trong đường ống đề xuất của **Trợ Lý AI** (kết nối liền mạch sang CP-SAT; nút bấm thủ công trên thanh công cụ Backlog đã gỡ bỏ).
+
+8. [**Chuyên đề 8: Bài toán Điều phối Nhân sự Tối ưu Sprint (OR-Tools CP-SAT)**](./08-dieu-phoi-nhan-su-cpsat.md)
+   - Mô hình Vận trù học (Operations Research) sử dụng `Google.OrTools.Sat` giải tối ưu toàn cục biến nhị phân $x_{i,j} \in \{0, 1\}$, cân bằng tải đỉnh Min-Max $L_{\max}$ với 0% vi phạm ràng buộc cứng.
+   - Chấm điểm phù hợp có kiểm chứng (`MatchedTaskId` chống ảo giác ngữ cảnh + Skill Cosine + điểm ưu tiên $P_i$ TOPSIS), nhật ký phản chứng Counterfactual Audit Log và lưu nháp Redis trước khi commit MySQL.
+
 ---
 
 ## 3. Bảng Tra cứu Nhanh Thành phần Mã nguồn (Quick Code Locator)
@@ -117,7 +130,7 @@ flowchart TD
 | **BacklogTools** | MCP Tool đọc danh sách User Story và độ ưu tiên Backlog | [`BacklogTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/BacklogTools.cs) |
 | **SprintTools** | MCP Tool tính toán vận tốc (Velocity) và rollover items | [`SprintTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/SprintTools.cs) |
 | **TeamTools** | MCP Tool thống kê kỹ năng và giờ làm việc khả dụng | [`TeamTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/TeamTools.cs) |
-| **ProjectMgmt.McpServer** | Ứng dụng Console Stdio JSON-RPC phục vụ Agent ngoài | [`Program.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.McpServer/Program.cs) |
+| **McpStdioServer** | Chế độ máy chủ Stdio JSON-RPC 2.0 (`--mcp-stdio`) kèm bảo mật phạm vi fail-closed dùng chung `IMcpToolRegistry` trong `ProjectMgmt.Solution` | [`McpStdioServer.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/McpStdioServer.cs) |
 | **ai-agent.service.ts** | Service Angular kết nối SSE stream (`sessionId`), áp dụng Sprint / đẩy Backlog, **xóa phiên cũ (`deleteSession`)** & 401 refresh | [`ai-agent.service.ts`](file:///c:/Users/hoang/Downloads/ProjectMgmt/frontend/projectmgmt-web/src/app/core/services/ai-agent.service.ts) |
 | **ai-decompose-modal.ts** | Component giao diện **Trợ Lý AI** hội thoại 2 phía, **Thinking Accordion mặc định luôn đóng**, nút **Tạo mới**, khôi phục & xóa phiên cũ | [`ai-decompose-modal.ts`](file:///c:/Users/hoang/Downloads/ProjectMgmt/frontend/projectmgmt-web/src/app/features/backlog/components/ai-decompose-modal/ai-decompose-modal.ts) |
 | **excel-data.service.ts** | Bộ sinh tệp `.xlsx` OpenXML bảng sạch chuẩn ProjectMgmt (màu trạng thái động + bảng Chú thích + hồ sơ chi tiết việc & xuất theo phạm vi AI) | [`excel-data.service.ts`](file:///c:/Users/hoang/Downloads/ProjectMgmt/frontend/projectmgmt-web/src/app/core/services/excel-data.service.ts) |
@@ -126,6 +139,13 @@ flowchart TD
 | **spec-hub-page.ts** | Giao diện Spec Hub hỗ trợ mở đúng vị trí phân đoạn trích dẫn | [`spec-hub-page.ts`](file:///c:/Users/hoang/Downloads/ProjectMgmt/frontend/projectmgmt-web/src/app/features/spec-hub/spec-hub-page.ts) |
 | **task-detail-drawer.ts** | Ngăn kéo chi tiết Backlog/Board hiển thị & chỉnh sửa đầy đủ các trường AI cho cả việc cha lẫn việc con | [`task-detail-drawer.ts`](file:///c:/Users/hoang/Downloads/ProjectMgmt/frontend/projectmgmt-web/src/app/shared/components/task-detail-drawer/task-detail-drawer.ts) |
 | **spec-citation.util.ts** | Chuẩn hóa tên tài liệu & khử trùng lặp liên kết Spec Hub với trích dẫn thô | [`spec-citation.util.ts`](file:///c:/Users/hoang/Downloads/ProjectMgmt/frontend/projectmgmt-web/src/app/core/utils/spec-citation.util.ts) |
+| **BwmWeightSolver & TopsisTaskRanker** | Động cơ MCDM: giải LP trọng số BWM (`CR^I`) & xếp hạng khoảng cách Euclid 6 bước TOPSIS + kiểm chứng Kendall's $\tau$ | [`BwmWeightSolver.cs`](../../ProjectMgmt.Modules.Planning/Application/Prioritization/BwmWeightSolver.cs) |
+| **ProjectPrioritizationService** | Lưu trữ `ProjectBwmConfig` & `IssuePriorityCriteria` trong MySQL, xếp hạng theo scope & áp dụng vào Backlog | [`ProjectPrioritizationService.cs`](../../ProjectMgmt.Solution/Services/Ai/ProjectPrioritizationService.cs) |
+| **PrioritizationController & UI Modal** | API REST RBAC & giao diện cấu hình slider BWM, đồng hồ $CR^I$, bảng TOPSIS + chi tiết giải tay | [`PrioritizationController.cs`](../../ProjectMgmt.Solution/Controllers/PrioritizationController.cs) |
+| **CpSatSprintAllocationSolver** | Bộ giải Vận trù học OR-Tools CP-SAT: 5 ràng buộc cứng, Min-Max $L_{\max}$, phản chứng Counterfactual & mẫu Giải tay 5×3 | [`CpSatSprintAllocationSolver.cs`](../../ProjectMgmt.Modules.Planning/Application/Allocation/CpSatSprintAllocationSolver.cs) |
+| **GroundedSuitabilityScorer** | Động cơ chấm Skill Cosine đa bí danh, chặn `Viewer` & kiểm chứng `MatchedTaskId` chống ảo giác ngữ cảnh | [`GroundedSuitabilityScorer.cs`](../../ProjectMgmt.Modules.Planning/Application/Allocation/GroundedSuitabilityScorer.cs) |
+| **SprintAllocationService & Controller** | Dịch vụ điều phối nhân sự kết hợp điểm TOPSIS, Redis Staging (`alloc_*`), commit MySQL telemetry & API RBAC | [`SprintAllocationController.cs`](../../ProjectMgmt.Solution/Controllers/SprintAllocationController.cs) |
+| **Trợ Lý AI (`AiSprintDecompositionService`)** | Gọi tự động BWM-TOPSIS ($P_i$) $\rightarrow$ OR-Tools CP-SAT phân công từng Story/Subtask BE-FE-QA, tách Story đơn trách nhiệm & ước lượng giờ phi tuyến | [`AiSprintDecompositionService.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Services/Ai/AiSprintDecompositionService.cs) |
 
 
 
@@ -537,7 +557,7 @@ Dịch vụ [`PromptTemplateService`](file:///c:/Users/hoang/Downloads/ProjectMg
 Thay thế các thẻ khối rời rạc có viền màu cạnh trái trước đây, giao diện **Trợ Lý AI** áp dụng bố cục hội thoại rành mạch 2 phía kết hợp trải nghiệm Agent minh bạch:
 - **Bên trái — Trợ Lý AI**:
   - **Nhật ký Suy nghĩ (Thinking Box - Tông Sáng Chuẩn Hệ Thống, Mặc Định Luôn Đóng)**:
-    - Khi đang chạy: ngay cạnh spinner và bộ đếm giây trực tiếp `Đang suy nghĩ · X.Xs`, thanh tiêu đề hiển thị trực tiếp **hành động cụ thể có cấu trúc đang thực thi** (`ActionVerb` badge + icon + `Target` cụ thể như `sprint_get_history_and_velocity`, `mcp-server-guide.md`, `#mem-1, #mem-2`, `Gemini 3.6 Flash` + mô tả chi tiết theo đúng câu hỏi và nguồn dữ liệu) kèm các chip công cụ/tài liệu đã nạp, tuyệt đối không hiển thị khẩu hiệu chung chung.
+    - Khi đang chạy: ngay cạnh spinner và bộ đếm giây trực tiếp `Đang suy nghĩ · X.Xs`, thanh tiêu đề hiển thị trực tiếp **hành động cụ thể có cấu trúc đang thực thi** (`ActionVerb` badge + icon + `Target` cụ thể như `sprint_get_history_and_velocity`, `spec_hub_search`, `#mem-1, #mem-2`, `Gemini 3.6 Flash` + mô tả chi tiết theo đúng câu hỏi và nguồn dữ liệu) kèm các chip công cụ/tài liệu đã nạp, tuyệt đối không hiển thị khẩu hiệu chung chung. Khi gặp sự cố mô hình AI, cơ chế **Honest Fallback** giữ nguyên bản nháp hợp lệ trước đó kèm banner Thử lại/Dừng thay vì bịa dữ liệu giả.
     - Khi hoàn tất thành công: hiển thị biểu tượng xác nhận màu xanh ngọc (`check_circle`) cùng tóm tắt chuỗi hành động thực tế (`Đã suy nghĩ xong trong X.Xs · N thao tác — ...`), các chip công cụ/chỉ mục trí nhớ đã dùng và mũi tên mở rộng.
     - Trạng thái thu gọn/mở rộng (`isThinkingExpanded`) luôn mặc định bằng `false` ở mọi thời điểm (đang stream, sau khi hoàn tất và khi khôi phục lại từ lịch sử).
     - Khi người dùng chủ động mở rộng: hiển thị từng bước hành động theo dòng thời gian (`actionVerb`, `target`, `summary`, `durationMs`, có thể nhấp từng dòng để xem chi tiết thực thi), các chip trí nhớ `#mem-X` vừa nạp và suy luận tổng hợp sạch sẽ.
@@ -1168,11 +1188,12 @@ Kho tài liệu đặc tả **Spec Hub** là "kho lưu trữ tri thức" của d
 
 1. `spec_hub_list_documents(projectId)`: Quét toàn bộ cây thư mục tài liệu đặc tả của dự án.
 2. `spec_hub_read_document(documentId)`: Đọc toàn văn nội dung một tài liệu đã chọn kèm tiêu chí nghiệm thu.
-3. `spec_hub_search(projectId, keyword)`: Tìm kiếm toàn văn xuyên suốt mọi tài liệu trong dự án.
+3. `spec_hub_search(projectId, keyword, topK?)`: Tìm kiếm ngữ nghĩa theo đoạn (`AiDocumentChunk` + Cosine Similarity, mặc định `topK = 5`, tối đa `20`), trả kèm tên tài liệu, đề mục, số trang và điểm tương đồng; tự động chuyển về tìm theo từ khóa khi RAG chưa cấu hình hoặc lỗi kết nối.
 
-### Cơ chế Kết hợp Vector Search (Qdrant) và Fallback:
-- Khi cấu hình `Qdrant:Enabled = true`: Hệ thống nhúng (Embed) các đoạn tài liệu thành vector 768 chiều bằng `gemini-embedding-001` và lưu trên Qdrant Vector Database để tìm kiếm theo độ tương đồng ngữ nghĩa (Cosine Similarity).
-- Khi cấu hình `Qdrant:Enabled = false`: Hệ thống tự động chuyển sang cơ chế tìm kiếm toàn văn Full-Text Search trong SQL và lọc theo từ khóa, đảm bảo hệ thống hoạt động ổn định trong mọi điều kiện triển khai.
+### Cơ chế Vector Search Kép (MySQL RAG Chunks / Qdrant) và Fallback:
+- **Lưu trữ Vector Chunk trực tiếp trong MySQL (`AiDocumentChunk` + `SpecDocumentIndexer`)**: Khi cấu hình `Rag:Enabled = true` và có khóa API Embedding/Vision, dịch vụ nền [`RagIndexingBackgroundService.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Services/Ai/Rag/RagIndexingBackgroundService.cs) tự động chia đoạn (`TextChunker`), trích xuất chữ từ PDF (`PdfPig`), ảnh (`OpenAiCompatibleVisionClient`) và lưu vector nhúng để truy vấn qua [`MySqlVectorSearchProvider.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Services/Ai/Rag/MySqlVectorSearchProvider.cs) và API [`SpecHubRagController.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Controllers/SpecHubRagController.cs) (`status`, `reindex`, `search`).
+- **Tích hợp Qdrant tùy chọn (`Qdrant:Enabled = true`)**: Khi chưa bật MySQL RAG nhưng bật Qdrant, hệ thống chuyển sang [`QdrantVectorSearchProvider.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Services/Ai/Adapters/QdrantVectorSearchProvider.cs) theo cấu hình trong [`Program.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Program.cs).
+- **Fallback Từ khóa Không Gián đoạn**: Khi cả hai vector provider chưa sẵn sàng hoặc hết thời gian chờ, [`SpecHubKeywordFallbackProvider.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Services/Ai/Adapters/SpecHubKeywordFallbackProvider.cs) tự động tìm kiếm toàn văn theo từ khóa trong SQL, đảm bảo hệ thống hoạt động ổn định trong mọi điều kiện triển khai.
 
 ### 3.1. Các Tài liệu Mẫu Chuẩn Mực trong Spec Hub:
 - [`SRS-Quan-Ly-Sprint-Va-Kanban-Realtime.md`](file:///c:/Users/hoang/Downloads/ProjectMgmt/docs/cam-nang-du-an/SRS-Quan-Ly-Sprint-Va-Kanban-Realtime.md): Bản đặc tả yêu cầu phần mềm toàn diện về quản lý Sprint, phân rã công việc tự động, bảng Kanban kéo thả thời gian thực qua SignalR và cơ chế cảnh báo quá hạn.
@@ -1182,8 +1203,8 @@ Kho tài liệu đặc tả **Spec Hub** là "kho lưu trữ tri thức" của d
 
 ## 4. Cơ chế Trích dẫn Nguồn gốc (Citation Grounding) & Trải nghiệm Người dùng
 
-Mỗi Task và Subtask do AI sinh ra bắt buộc phải có thuộc tính `documentCitations` chỉ rõ nguồn gốc xuất xứ từ tài liệu thực tế của dự án:
-- Ví dụ: `Cam-nang-ky-thuat.md - Mục Phần II: Đặc tả chức năng và quy tắc nghiệp vụ`
+Mỗi Task và Subtask do AI sinh ra chỉ đính kèm thuộc tính `documentCitations` khi trích dẫn đúng tài liệu văn bản đặc tả thực tế từ Spec Hub (tự động lọc bỏ `.svg`/`.drawio`/ảnh, ưu tiên đúng kết quả `spec_hub_search` RAG và không tự bịa `"Mục Phần II"`):
+- Ví dụ: `Dac-Ta-He-Thong.docx - Mục 2.1: Luồng xác thực JWT và phân quyền`
 - Ví dụ: `Bản đặc tả về quản lý dự án.txt - Mục 2`
 - Ví dụ: `Ghi chú cuộc họp đã nạp - Mục 1: Yêu cầu chính`
 
@@ -1214,7 +1235,7 @@ sequenceDiagram
    - **Lớp 1 (Exact Match)**: Quét đệ quy toàn bộ cây thư mục để tìm tệp tin khớp chính xác tên tệp (có hoặc không có phần mở rộng như `.md`, `.txt`, `.docx`, `.xlsx`, `.pdf`). Thuật toán ngăn chặn triệt để hiện tượng tìm kiếm tham lam (greedy match) làm nhầm lẫn tệp tin gốc với các tệp tin chứa tên tương tự ở thư mục con.
    - **Lớp 2 (Partial Fallback)**: Chỉ kích hoạt khi toàn bộ cây thư mục không có tệp nào khớp chính xác, hỗ trợ tìm kiếm từ khóa nổi bật.
 2. **Ưu tiên Khớp Dòng Tiêu đề (Deep Section Heading Prioritization)**:
-   - Khi tìm kiếm đề mục (ví dụ: `Mục Phần II`), hệ thống phân tích các dòng bắt đầu bằng ký tự tiêu đề Markdown (`#`, `##`, `###`) hoặc in đậm (`**`), tách biệt hoàn toàn với các từ xuất hiện ngẫu nhiên trong nội dung văn bản.
+   - Khi tìm kiếm đề mục (ví dụ: `Mục 2.1: Luồng xác thực`), hệ thống phân tích các dòng bắt đầu bằng ký tự tiêu đề Markdown (`#`, `##`, `###`) hoặc in đậm (`**`), tách biệt hoàn toàn với các từ xuất hiện ngẫu nhiên trong nội dung văn bản.
    - Nhờ đó, đề mục `# Phần II. Đặc tả chức năng và quy tắc nghiệp vụ` luôn được ưu tiên chọn tuyệt đối, tránh cuộn nhầm lên các câu văn chứa từ tương tự ở đầu tài liệu.
 3. **Đánh dấu Trực quan & Cuộn Mượt Tọa độ Tâm (Smooth Centering & Mark Glow)**:
    - Vị trí trích dẫn được bọc thẻ đánh dấu `<mark id="spec-target-highlight" class="spec-highlight-mark">` với viền sáng vàng hổ phách và hiệu ứng phát quang động.
@@ -1253,8 +1274,9 @@ Khi AI bắt đầu suy luận, giao diện hiển thị danh sách các hành �
    - Tất cả các công cụ MCP Spec Hub (`SearchRelevantSpecsAsync`, `ReadDocumentAsync`, `GetDocumentTree`) đều thực thi xác thực phạm vi dự án `ProjectScopeGuard.Validate(scope, project.OrgId, projectId)` và chỉ truy vấn các bản ghi `ProjectDocuments.Where(d => d.ProjectId == scope.ProjectId)`. Tuyệt đối không đọc hoặc trích xuất tài liệu từ các dự án khác.
 2. **Nạp Cấu hình Thực tế Đang Áp dụng của Dự án vào Ngữ cảnh LLM (`ProjectActiveConfigResolver`)**:
    - Thay vì dùng giá trị mặc định cố định hoặc lấy trộn lẫn dữ liệu toàn cục, hệ thống gọi công cụ MCP `project_get_active_config` để nạp chính xác cấu hình đang áp dụng của dự án: quy trình `WorkflowStatuses` theo thứ tự cột `BoardColumns` kèm trạng thái khởi tạo (`IsInitial`), trạng thái hoàn tất (`IsDone`) và ma trận chuyển trạng thái `WorkflowTransitions`; bộ mức độ ưu tiên đang áp dụng (`Priorities` riêng của dự án nếu có, không trộn lẫn cấu hình mặc định `ProjectId == null`); phân loại `IssueTypes` (`Story`, `Task`, `Bug`, `Sub-task`, `Epic`) và danh sách nhãn `Labels`. Toàn bộ thông tin này được tiêm trực tiếp vào cả `SprintDecompositionSystemPrompt.md` và `SprintDecompositionUserPrompt.md`.
-3. **Bộ giải mã Resilient JSON Parser**:
-   - Hệ thống sử dụng bộ bóc tách JSON linh hoạt, chấp nhận cả mảng chuỗi lẫn mảng đối tượng của việc con (`subtasks`), chuẩn hóa Story Points theo chuỗi Fibonacci và gán thành viên theo hồ sơ kỹ năng thực tế, loại bỏ hoàn toàn việc ép khuôn mẫu hay nhét văn bản thô vào mô tả công việc.
+3. **Bộ giải mã Resilient JSON Parser & Bảo toàn Đề xuất Khi Lỗi (`FallbackReason`)**:
+   - Hệ thống sử dụng bộ bóc tách JSON linh hoạt (`PropertyNameCaseInsensitive = true` kết hợp tự sửa JSON cắt ngọn `TryRepairTruncatedJson`), chấp nhận cả khóa camelCase/PascalCase và cả mảng chuỗi lẫn mảng đối tượng của việc con (`subtasks`), chuẩn hóa Story Points theo chuỗi Fibonacci và gán thành viên theo hồ sơ kỹ năng thực tế.
+   - Khi thao tác **Làm lại toàn bộ (`RegenerateFullProposalAsync`)** gặp lỗi mô hình hoặc JSON không dùng được, hệ thống giữ nguyên hoàn toàn đề xuất hiện tại (cả trong Redis staging và lịch sử DB) và gắn `FallbackReason` để giao diện hiển thị thanh cảnh báo hổ phách (`ai-fallback-banner`) kèm nút **"Phân tích lại"** / **"Thử lại"** / **"Dừng"**.
 4. **Cơ chế Dự phòng Không Gián đoạn (Zero-Downtime Fallback)**:
    - Hệ thống ưu tiên các mô hình độ trễ thấp và chuyển đổi tự động sang các candidate models khả dụng (`gemini-3-flash-preview`, `gemini-3.1-flash-lite-preview`, `gemini-3.5-flash`, `gemini-3.6-flash`) khi phát hiện tình trạng tải cao tạm thời (HTTP 503) từ nhà cung cấp AI.
 
@@ -1264,6 +1286,10 @@ Khi AI bắt đầu suy luận, giao diện hiển thị danh sách các hành �
 
 | Thành phần | Vai trò kỹ thuật | Liên kết mã nguồn |
 | :--- | :--- | :--- |
+| **AiDocumentChunk & Rag Core** | Entity chunk vector MySQL, `TextChunker`, `VectorMath`, `DocumentChunkStore` | [`DocumentChunkStore.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Modules.DeliveryIntelligence/Infrastructure/Services/Rag/DocumentChunkStore.cs) |
+| **SpecDocumentIndexer & Background** | Lập chỉ mục tự động tài liệu Spec Hub (hỗ trợ PDF `PdfPig` & OCR Vision) | [`SpecDocumentIndexer.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Services/Ai/Rag/SpecDocumentIndexer.cs) |
+| **MySqlVectorSearchProvider** | Cung cấp tìm kiếm vector ngữ nghĩa MySQL ưu tiên khi bật `Rag:Enabled` | [`MySqlVectorSearchProvider.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Services/Ai/Rag/MySqlVectorSearchProvider.cs) |
+| **SpecHubRagController** | API `/spec-hub/rag/{status,reindex,search}` cho quản trị & tìm kiếm Spec Hub | [`SpecHubRagController.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Controllers/SpecHubRagController.cs) |
 | **AiDocumentTextExtractor** | Trích xuất toàn văn từ Word, Excel, PDF, Markdown, Text | [`AiDocumentTextExtractor.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Services/Ai/AiDocumentTextExtractor.cs#L10-L120) |
 | **SpecHubTools** | Các MCP tool tra cứu tài liệu đặc tả trong Spec Hub | [`SpecHubTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/SpecHubTools.cs#L45-L100) |
 | **ai-decompose-modal.html** | Template giao diện Drawer nội tuyến xem trước tài liệu trích dẫn | [`ai-decompose-modal.html`](file:///c:/Users/hoang/Downloads/ProjectMgmt/frontend/projectmgmt-web/src/app/features/backlog/components/ai-decompose-modal/ai-decompose-modal.html#L380-L450) |
@@ -1352,7 +1378,7 @@ Hệ thống cung cấp **8 công cụ cốt lõi** phục vụ lập kế hoạ
 | **backlog_get_stories** | `projectId` (string, required) | Toàn bộ hạng mục trong Product Backlog (`SprintId = null`): `Id`, `IssueKey`, `Title`, `IssueType`, `IsUserStory`, `Priority`, `StatusName`, `Labels`, `EpicTitle`, `StoryPoints`, `EstimatedHours`, `ExistingSubtasks` và `AcceptanceCriteria` | [`BacklogTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/BacklogTools.cs#L40-L75) |
 | **sprint_get_history_and_velocity** | `projectId` (string, required) | Vận tốc trung bình (Velocity), danh sách **toàn bộ Sprint theo mọi trạng thái (`Completed`, `Active`, `Future`)** trong `AllSprints` kèm danh sách công việc (`IssueKey`, `Title`, `Type`, `Status`, `Priority`, `StoryPoints`, `EstimatedHours`, `AssigneeId`, `AssigneeName`), các hạng mục dở dang bị rollover (đối chiếu trạng thái `IsDone` thực tế) và danh sách bug tồn đọng | [`SprintTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/SprintTools.cs#L35-L70) |
 | **team_get_dev_capacities** | `projectId` (string, required) | Danh sách kỹ sư (Developers, QA), chuyên môn (Frontend, Backend, Tester), số giờ khả dụng | [`TeamTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/TeamTools.cs#L35-L70) |
-| **ai_sprint_plan_propose** | `projectId` (string), `meetingNotes` (string), `targetStoryIds` (array) | Đề xuất Sprint Goal, Epics, Tasks độc lập (1-3 SP) hoặc kèm Subtasks ($\ge 5$ SP), liên kết Backlog (`sourceBacklogIssueId`) và trích dẫn tài liệu | [`Program.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.McpServer/Program.cs#L265-L287) |
+| **ai_sprint_plan_propose** | `projectId` (string), `meetingNotes` (string), `targetStoryIds` (array) | Đề xuất Sprint Goal, Epics, Tasks độc lập (1-3 SP) hoặc kèm Subtasks ($\ge 5$ SP), liên kết Backlog (`sourceBacklogIssueId`) và trích dẫn tài liệu | [`PlanningTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/PlanningTools.cs) |
 
 ---
 
@@ -1478,7 +1504,7 @@ Hệ thống cung cấp **8 công cụ cốt lõi** phục vụ lập kế hoạ
 
 ## 4. Hướng Dẫn Cấu Hình Kết Nối cho AI Agents Bên Ngoài
 
-Máy chủ Stdio MCP Server của dự án được biên dịch tại [`ProjectMgmt.McpServer`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.McpServer). Bất kỳ AI Client nào hỗ trợ chuẩn MCP đều có thể kết nối trực tiếp.
+Chế độ máy chủ Stdio MCP Server của dự án được hợp nhất trực tiếp bên trong [`ProjectMgmt.Solution`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/McpStdioServer.cs) (kích hoạt bằng tham số `--mcp-stdio`). Bất kỳ AI Client nào hỗ trợ chuẩn MCP đều có thể kết nối trực tiếp mà không cần dự án Console tách rời.
 
 ### 4.1. Cấu hình cho Claude Desktop
 Mở tệp cấu hình của Claude Desktop: `%APPDATA%\Claude\claude_desktop_config.json`:
@@ -1491,7 +1517,9 @@ Mở tệp cấu hình của Claude Desktop: `%APPDATA%\Claude\claude_desktop_co
       "args": [
         "run",
         "--project",
-        "C:\\Users\\hoang\\Downloads\\ProjectMgmt\\ProjectMgmt.McpServer\\ProjectMgmt.McpServer.csproj"
+        "C:\\Users\\hoang\\Downloads\\ProjectMgmt\\ProjectMgmt.Solution\\ProjectMgmt.Solution.csproj",
+        "--",
+        "--mcp-stdio"
       ],
       "env": {
         "ASPNETCORE_ENVIRONMENT": "Development",
@@ -1514,7 +1542,8 @@ Thêm vào tệp cấu hình MCP của Cursor / Roo Code (`.cursor/mcp.json`):
     "projectmgmt-ai-planner": {
       "command": "dotnet",
       "args": [
-        "C:\\Users\\hoang\\Downloads\\ProjectMgmt\\ProjectMgmt.McpServer\\bin\\Debug\\net10.0\\ProjectMgmt.McpServer.dll"
+        "C:\\Users\\hoang\\Downloads\\ProjectMgmt\\ProjectMgmt.Solution\\bin\\Debug\\net10.0\\ProjectMgmt.Solution.dll",
+        "--mcp-stdio"
       ],
       "env": {
         "ASPNETCORE_ENVIRONMENT": "Development",
@@ -1532,12 +1561,12 @@ Thêm vào tệp cấu hình MCP của Cursor / Roo Code (`.cursor/mcp.json`):
 
 ## 5. Hướng Dẫn Chạy & Kiểm Thử Tương Tác Qua Terminal Stdio
 
-Người dùng hoặc kiểm thử viên có thể chạy trực tiếp MCP Server từ terminal PowerShell để xác minh giao thức JSON-RPC:
+Người dùng hoặc kiểm thử viên có thể chạy trực tiếp chế độ MCP Stdio từ terminal PowerShell để xác minh giao thức JSON-RPC:
 
-### Bước 1: Khởi động Server
+### Bước 1: Khởi động Server ở chế độ Stdio
 ```powershell
-cd C:\Users\hoang\Downloads\ProjectMgmt\ProjectMgmt.McpServer
-dotnet run
+cd C:\Users\hoang\Downloads\ProjectMgmt\ProjectMgmt.Solution
+dotnet run -- --mcp-stdio
 ```
 
 ### Bước 2: Gửi lệnh Khởi tạo (Initialize)
@@ -1563,8 +1592,9 @@ Dán dòng JSON sau vào terminal và nhấn Enter:
 | Thành phần | Vai trò kỹ thuật | Liên kết mã nguồn |
 | :--- | :--- | :--- |
 | **AiIndexedMemoryEngine** | Bộ lập kế hoạch gọi MCP có chọn lọc (`PlanContextExecution` & `memory_recall`), tránh gọi dư thừa ở các lượt chào hỏi/hỏi đáp ngắn | [`AiIndexedMemoryEngine.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Services/Ai/AiIndexedMemoryEngine.cs) |
-| **ProjectMgmt.McpServer** | Ứng dụng Console phục vụ kết nối JSON-RPC 2.0 Stdio ngoài | [`Program.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.McpServer/Program.cs#L20-L150) |
-| **McpToolRegistry** | Bộ đăng ký và thực thi 8 công cụ MCP In-Process | [`McpToolRegistry.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/McpToolRegistry.cs) |
+| **McpStdioServer** | Chế độ máy chủ JSON-RPC 2.0 Stdio (`--mcp-stdio`) kèm xác thực phạm vi fail-closed (`McpScopeAuthContext`), dùng chung `IMcpToolRegistry` trong `ProjectMgmt.Solution` | [`McpStdioServer.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/McpStdioServer.cs) |
+| **McpToolRegistry** | Bộ đăng ký và thực thi 8 công cụ MCP dùng chung cho cả In-Process và Stdio | [`McpToolRegistry.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/McpToolRegistry.cs) |
+| **PlanningTools** | Công cụ tổng hợp đề xuất kế hoạch Sprint (`ai_sprint_plan_propose`) | [`PlanningTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/PlanningTools.cs) |
 | **ProjectActiveConfigResolver** | Phân giải cấu hình thực tế đang áp dụng của dự án (Workflow, Priorities, IssueTypes, Labels) | [`ProjectActiveConfigResolver.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Services/Ai/ProjectActiveConfigResolver.cs) |
 | **SpecHubTools** | Công cụ đọc và tìm kiếm tài liệu đặc tả Spec Hub | [`SpecHubTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/SpecHubTools.cs#L45-L100) |
 | **BacklogTools** | Công cụ truy vấn cấu hình dự án (`project_get_active_config`) và hạng mục Backlog (`backlog_get_stories`) | [`BacklogTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/BacklogTools.cs#L35-L75) |
@@ -1620,8 +1650,7 @@ Tài liệu này tổng hợp toàn bộ câu hỏi và câu trả lời chuẩn
   - **Tầng Router Đa Mô Hình (Multi-Provider)**: [`MultiProviderAiModelClient.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Services/Ai/MultiProviderAiModelClient.cs#L25-L120)
   - **Bộ Trích Xuất Tài Liệu Vạn Năng**: [`AiDocumentTextExtractor.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Services/Ai/AiDocumentTextExtractor.cs#L10-L120)
   - **Tầng Trí Nhớ Đệm Phân Tán (Redis Staging)**: [`StackExchangeRedisStagingProvider.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Services/Ai/Adapters/StackExchangeRedisStagingProvider.cs#L8-L115) & [`ResilientStateStagingService.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Core/Staging/ResilientStateStagingService.cs#L15-L110)
-  - **Hệ Thống MCP Tools Nội Bộ**: [`SpecHubTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/SpecHubTools.cs), [`BacklogTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/BacklogTools.cs), [`SprintTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/SprintTools.cs), [`TeamTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/TeamTools.cs)
-  - **Máy Chủ Stdio MCP Server Độc Lập**: [`Program.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.McpServer/Program.cs#L20-L150)
+  - **Hệ Thống MCP Tools & Máy Chủ Stdio Hợp Nhất (`--mcp-stdio`)**: [`McpToolRegistry.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/McpToolRegistry.cs), [`McpStdioServer.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/McpStdioServer.cs), [`SpecHubTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/SpecHubTools.cs), [`BacklogTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/BacklogTools.cs), [`SprintTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/SprintTools.cs), [`TeamTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/TeamTools.cs), [`PlanningTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/PlanningTools.cs)
   - **Giao Diện Angular Client**: [`ai-agent.service.ts`](file:///c:/Users/hoang/Downloads/ProjectMgmt/frontend/projectmgmt-web/src/app/core/services/ai-agent.service.ts), [`ai-decompose-modal.ts`](file:///c:/Users/hoang/Downloads/ProjectMgmt/frontend/projectmgmt-web/src/app/features/backlog/components/ai-decompose-modal/ai-decompose-modal.ts), [`ai-decompose-modal.html`](file:///c:/Users/hoang/Downloads/ProjectMgmt/frontend/projectmgmt-web/src/app/features/backlog/components/ai-decompose-modal/ai-decompose-modal.html)
 
 ### Câu hỏi 1.4: Prompt của AI có bị hardcode trong code C# không? Quản lý và thay đổi như thế nào?
@@ -1726,15 +1755,15 @@ Tài liệu này tổng hợp toàn bộ câu hỏi và câu trả lời chuẩn
 
 ## 6. Nhóm Câu Hỏi 5: Chuẩn Giao Thức MCP (Model Context Protocol)
 
-### Câu hỏi 6.1: Tại sao lại xây dựng thêm dự án Console `ProjectMgmt.McpServer` bên cạnh Web API?
+### Câu hỏi 6.1: Tại sao lại tích hợp thêm chế độ máy chủ Stdio (`--mcp-stdio`) bên trong `ProjectMgmt.Solution` bên cạnh Web API?
 - **Trả lời**:
-  Dự án `ProjectMgmt.McpServer` được xây dựng để biến hệ thống Quản lý Dự án thành một **MCP Provider công nghiệp chuẩn quốc tế**:
-  - Giao tiếp qua giao thức luồng chuẩn **Standard I/O (stdin/stdout)** bằng các thông điệp JSON-RPC 2.0.
+  Chế độ Stdio ([`McpStdioServer.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/McpStdioServer.cs)) biến hệ thống Quản lý Dự án thành một **MCP Provider công nghiệp chuẩn quốc tế** theo nguyên tắc một nguồn chân lý duy nhất (Single Source of Truth — dùng chung 100% `IMcpToolRegistry` và 8 công cụ, không nhân bản dự án rời):
+  - Giao tiếp qua giao thức luồng chuẩn **Standard I/O (stdin/stdout)** bằng các thông điệp JSON-RPC 2.0 (tự động tắt log console ra stdout khi khởi chạy với `--mcp-stdio`).
   - Giúp các công cụ AI lập trình hàng đầu hiện nay như **Claude Desktop, Cursor IDE, Roo Code, Gemini CLI, Antigravity** có thể cắm trực tiếp vào hệ thống quản lý dự án, tra cứu tài liệu và lập kế hoạch mà không cần mở trình duyệt web.
 
 ### Câu hỏi 6.2: Có thể chứng minh MCP Server hoạt động bằng lệnh dòng lệnh không?
 - **Trả lời**:
-  Hoàn toàn có thể. Mở terminal, chạy `dotnet run --project ProjectMgmt.McpServer`:
+  Hoàn toàn có thể. Mở terminal, chạy `dotnet run --project ProjectMgmt.Solution -- --mcp-stdio`:
   - Gửi: `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"Tester","version":"1.0"}}}`
   - Nhận: Server phản hồi JSON `ProjectMgmt-AiSprintPlanner-McpServer` phiên bản `1.0.0`.
   - Gửi: `{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`
@@ -1779,7 +1808,7 @@ Tài liệu này tổng hợp toàn bộ câu hỏi và câu trả lời chuẩn
 - **Trả lời**:
   1. **A1 — Pre-Commit Revalidation chống Stale State (`AiSprintCommitCoordinator.PreCommitRevalidateAsync`)**: Ngay trước khi mở Transaction ghi MySQL từ bản Staging (TTL 24h), hệ thống nạp lại `ProjectActiveConfigResolver` (tự ánh xạ status/priority cũ không còn hợp lệ về mặc định dự án), bỏ gán (`AssigneeId = null`) nếu thành viên đã rời dự án, tạo mới nếu Issue nguồn Backlog đã xóa mềm (`IsDeleted`), và bỏ qua (`SkippedTasks`/`SkippedIssueIds`) kèm cảnh báo nếu Issue nguồn đã chuyển sang Sprint khác (đồng thời ngăn bước Rollover tự động di chuyển nhầm issue đã skip).
   2. **A2 — Phòng chống Indirect Prompt Injection (`InputGuardrail.SanitizeDocumentContent`)**: Quét và vô hiệu hóa chỉ thị ẩn/thẻ giả mạo hệ thống (`<system>`, `[SYSTEM OVERRIDE]`, `[Cảnh báo bảo mật...]`) và secret ngay trong `AiDocumentTextExtractor` và `SpecHubTools.ReadDocumentAsync`; đồng thời cô lập dữ liệu đầu vào bằng cặp thẻ `<untrusted_document_context>` / `<untrusted_spechub_context>` và Quy tắc #9 trong System Prompt.
-  3. **A3 — Chống Zip Bomb & Tràn bộ nhớ RAM (OOM)**: Giới hạn giải nén OpenXML (`.docx`, `.xlsx`) tối đa `1.000` entries, `25 MB`/entry (`MaxSingleEntryUncompressedBytes`), `50 MB` tổng giải nén (`MaxTotalUncompressedBytes`), `500.000` ký tự văn bản (`MaxExtractedTextLength`) và tắt DTD (`DtdProcessing.Prohibit`, `XmlResolver = null`) trên cả API chính lẫn `ProjectMgmt.McpServer`.
+  3. **A3 — Chống Zip Bomb & Tràn bộ nhớ RAM (OOM)**: Giới hạn giải nén OpenXML (`.docx`, `.xlsx`) và luồng PDF tối đa `1.000` entries, `25 MB`/entry (`MaxSingleEntryUncompressedBytes`), `50 MB` tổng giải nén (`MaxTotalUncompressedBytes`), `500.000` ký tự văn bản (`MaxExtractedTextLength`) và tắt DTD (`DtdProcessing.Prohibit`, `XmlResolver = null`) trên toàn bộ bộ trích xuất (`AiDocumentTextExtractor` & `SpecHubTools`) dùng chung cho cả Web API lẫn chế độ MCP Stdio (`--mcp-stdio`).
   4. **A4 — Cảnh báo Tài liệu PDF Quét Ảnh / Tài liệu Có Ảnh Nhúng**: Phát hiện PDF scan chứa `/Subtype /Image` ít chữ (`ScannedPdfMarker`) và `.docx` chứa ảnh trong `word/media/*`, lan truyền cảnh báo qua `ExtractDocumentWarnings` vào `proposal.Warnings` và phần `Lưu ý hệ thống` trong `assistantReply`.
   5. **A5 — Cửa sổ Trượt 8 lượt & Fallback Ngữ nghĩa `#mem-latest` (`AiIndexedMemoryEngine`)**: Khi câu hỏi tiếp nối dùng đại từ (`nó`, `phần vừa rồi`, `việc đó`) không khớp từ khóa tĩnh, tự động fallback về 1–2 mảnh trí nhớ mới nhất (`#mem-latest`) cùng cửa sổ trượt 8 lượt hội thoại gần nhất.
   6. **A6 — Bảo mật Phạm vi & API Token cho Standalone MCP Server (`McpScopeAuthContext`)**: Hỗ trợ khóa phạm vi 3 chiều (`PROJECTMGMT_MCP_USER_ID`, `PROJECTMGMT_MCP_ORG_ID`, `PROJECTMGMT_MCP_ALLOWED_PROJECTS`) và xác thực token thời gian hằng (`PROJECTMGMT_API_TOKEN` so khớp `Ai:McpServer:ApiToken` / `PROJECTMGMT_MCP_SERVER_API_TOKEN`), trả JSON-RPC `-32001` theo nguyên tắc fail-closed.
@@ -1887,6 +1916,102 @@ Tài liệu này tổng hợp toàn bộ câu hỏi và câu trả lời chuẩn
 
 ---
 
+# Phần VIII: CHUYÊN ĐỀ 7: BÀI TOÁN XẾP HẠNG ƯU TIÊN ĐA TIÊU CHÍ (BWM + TOPSIS)
+
+---
+
+## 1. Bối cảnh & Kiến trúc Ra quyết định Đa tiêu chí (MCDM)
+
+Trong Scrum Agile, việc xếp hạng Product Backlog và đề xuất Sprint Plan thường đối mặt với xung đột giữa **Giá trị kinh doanh / Cấp bách / Giảm rủi ro** (cần ưu tiên) và **Công sức thực thi Story Points** (muốn tối thiểu hóa). Thay vì đánh giá cảm tính hoặc chỉ dùng tỷ số WSJF tuyến tính dễ gây đảo lộn thứ hạng (`rank reversal`) khi Story Points nhiễu nhẹ, hệ thống áp dụng bộ đôi thuật toán chuẩn hóa quốc tế:
+1. **BWM (Best-Worst Method — Jafar Rezaei, 2015)**: Tính bộ trọng số tối ưu $\mathbf{w}^* = (w_1, w_2, w_3, w_4)$ cho 4 tiêu chí Scrum (`BusinessValue`, `TimeCriticality`, `RiskReduction`, `StoryPoints`) chỉ với $2n - 3 = 5$ cặp so sánh có ý nghĩa trên thang Saaty $1..9$ và kiểm định độ nhất quán qua chỉ số $CR^I \le 0.10$.
+2. **TOPSIS (Hwang & Yoon, 1981)**: Chuẩn hóa vector, nhân trọng số BWM, xác định hai cực lý tưởng $A^+, A^-$ và xếp hạng theo độ gần tương đối $P_i = \frac{S_i^-}{S_i^+ + S_i^-} \in [0, 1]$.
+
+```mermaid
+flowchart TD
+    PO["Product Owner / Scrum Master\n(Chọn Tiêu chí Tốt nhất & Kém nhất)"] --> BWM_IN["Thiết lập Cặp So Sánh BWM\n(Thang Saaty 1..9)"]
+    BWM_IN --> LP_SOLVER["Bộ Giải Quy Hoạch Tuyến Tính BWM\n(Tối ưu Trọng số & Tỉ số Nhất quán)"]
+    LP_SOLVER --> CFG_STORE["Kho Lưu Trữ Cấu Hình Dự Án\n(Trọng số BWM & Chỉ số Tiêu chí Công việc)"]
+
+    TASK_SRC["Danh Sách Công Việc Mục Tiêu\n(Product Backlog, Sprint hoặc Đề xuất AI)"] --> MATRIX["Xây Dựng Ma Trận Quyết Định\n(4 Tiêu Chí Cốt Lõi)"]
+    CFG_STORE --> MATRIX
+    MATRIX --> NORM["Chuẩn Hóa Vector & Nhân Trọng Số BWM"]
+    NORM --> IDEAL["Xác Định Cực Lý Tưởng Tốt & Lý Tưởng Xấu"]
+    IDEAL --> DIST["Tính Khoảng Cách Euclid & Điểm Tương Đồng TOPSIS"]
+    DIST --> STAB["Kiểm Chứng Độ Ổn Định Thứ Hạng & So Sánh Baseline"]
+    STAB --> RESULT["Bảng Xếp Hạng Minh Bạch & Ánh Xạ Mức Ưu Tiên"]
+
+    AI_PIPE["Đường Ống Trợ Lý AI Phân Rã Sprint"] --> MATRIX
+    AI_PIPE --> CFG_STORE
+```
+
+---
+
+## 2. Công thức Toán học & Bộ Kiểm chứng Chuẩn Giải Tay
+
+- **Mô hình BWM tuyến tính** ($n+1$ biến $(w_1,\dots,w_n,\xi^L)$, $4n-3$ ràng buộc) giải bằng **Two-Phase Simplex (quy tắc Bland)**:
+  $$\min \xi^L \quad \text{s.t.} \quad |w_B - a_{Bj}w_j| \le \xi^L,\;\; |w_j - a_{jW}w_W| \le \xi^L,\;\; \sum w_j = 1,\;\; w_j \ge 0$$
+- **Bộ chuẩn mặc định giải tay** ($B = \text{BusinessValue}, W = \text{StoryPoints}, A_B = (1, 2, 3, 6), A_W = (6, 4, 2, 1)$):
+  - $\xi^* = 0.0375$, $CR^I = \frac{2}{30} \approx 0.0667 \le 0.10$, $\mathbf{w}^* = (0.4875, 0.2625, 0.1750, 0.0750)$.
+  - Với 4 công việc chuẩn (`T1`: 8/8/5/3, `T2`: 13/5/8/8, `T3`: 5/3/2/2, `T4`: 3/2/3/5), TOPSIS cho thứ tự chính xác `T2 (#1, P=0.7836, Highest) > T1 (#2, P=0.5873, High) > T3 (#3, P=0.2134, Low) > T4 (#4, P=0.0750, Low)`.
+  - Khi Story Points của `T1` bị ước lượng lệch từ `3` lên `5` (+1 bậc Fibonacci), **TOPSIS giữ nguyên thứ hạng $\tau = 1.0000$**, trong khi WSJF bị đảo hạng ($\tau \approx 0.6667$).
+
+---
+
+## 3. Tích hợp End-to-End vào Trợ Lý AI, Backlog & Bảo mật RBAC
+
+- **Tích hợp AI Agent**: Prompt phân rã Sprint yêu cầu sinh `rawBusinessValue`, `rawTimeCriticality`, `rawRiskReduction` theo thang Fibonacci; dịch vụ phân rã tự động nạp trọng số BWM dự án, chấm điểm TOPSIS, sắp xếp thứ tự đề xuất và hiển thị `BWM CR` cùng `#rank · P_i` trong Bảng đề xuất AI.
+- **Lưu trữ & Áp dụng DB có kiểm soát RBAC**: Hai bảng `ProjectBwmConfig` và `IssuePriorityCriteria` trong MySQL lưu bền vững cấu hình và tiêu chí từng issue; `PUT /api/projects/{id}/prioritization/config` yêu cầu `backlog.rank || project.settings.manage || sprint.create`; `POST /api/projects/{id}/prioritization/apply` bắt buộc `backlog.rank && issue.update` và cập nhật cả `PriorityId` lẫn thứ tự kéo-thả `Position` (`1000m` step).
+- **Thực thi Tự động trong Trợ Lý AI**: Toàn bộ thuật toán BWM-TOPSIS được gọi tự động sau bước phân rã của Trợ Lý AI (`ApplyBwmTopsisPrioritizationAsync`) để gán `TopsisPriorityScore` ($P_i$) và `TopsisRank` trước khi đưa sang OR-Tools CP-SAT; nút kích hoạt thủ công trên thanh công cụ Backlog đã gỡ bỏ khỏi giao diện người dùng.
+
+---
+
+# Phần IX: CHUYÊN ĐỀ 8: BÀI TOÁN ĐIỀU PHỐI NHÂN SỰ TỐI ƯU SPRINT (OR-TOOLS CP-SAT)
+
+---
+
+## 1. Kiến trúc Điều phối Nhân sự Tối ưu Toàn cục & Chống Ảo giác
+
+Khác với thuật toán Tham lam (Greedy) dễ đẩy toàn bộ việc khó cho một Senior gây quá tải hoặc mắc kẹt cục bộ làm rớt việc phía sau, hệ thống sử dụng bộ giải **Constraint Programming - Satisfiability (`Google.OrTools.Sat` / CP-SAT)** để tìm phân hoạch tối ưu toàn cục trên không gian biến nhị phân $x_{i,j} \in \{0, 1\}$. Lưu ý ranh giới nhiệm vụ nhóm: Module này sử dụng `StoryPoints` hiện hữu của từng công việc (giữ nguyên cho Task 2 LightGBM thực hiện độc lập) và nhận trực tiếp điểm ưu tiên $P_i \in [0, 1]$ từ Task 1 (BWM + TOPSIS).
+
+```mermaid
+flowchart TD
+    SRC_TASK["Danh sách Công việc Sprint hoặc Backlog\n(Kỹ năng bắt buộc, Story Points, Điểm P từ TOPSIS)"] --> MATRIX["Bộ Tính Điểm Phù Hợp Có Kiểm Chứng\n(Tính Skill Cosine, Rubric Ngữ Cảnh & Giờ Ước Lượng)"]
+    SRC_MEM["Hồ sơ Nhân sự Thực tế\n(Kỹ năng, Vai trò, Giờ khả dụng, Vận tốc h/SP)"] --> MATRIX
+
+    LLM["Mô Hình Ngôn Ngữ Lớn (Tùy Chọn)\n(Chấm Rubric Ngữ Cảnh 4 Mức)"] -.->|"Bắt buộc khớp ID lịch sử thật"| MATRIX
+    MATRIX --> CPSAT["Bộ Giải Tối Ưu Tổ Hợp CP-SAT\n(5 Ràng Buộc Cứng & Cân Bằng Tải Min-Max)"]
+
+    CPSAT --> PLAN["Kế Hoạch Phân Công Tối Ưu\n(Kèm Phản Chứng & Việc Dư Giữ Lại Backlog)"]
+    CPSAT --> BASE["So Sánh Baseline Đối Chứng\n(Tham Lam Có Ràng Buộc & Tham Lam Không Kiểm Soát)"]
+
+    PLAN --> REDIS["Vùng Đệm Nháp Phân Tán TTL 2 Giờ\n(Cho Phép Điều Chỉnh Nhân Sự & Ghi Lý Do)"]
+    REDIS -->|"Xác Nhận Áp Dụng Đủ Quyền RBAC"| MYSQL["Kho Lưu Trữ Chính & Nhật Ký Kiểm Toán AI\n(Cập Nhật Người Phụ Trách & Phản Hồi Học Máy)"]
+```
+
+---
+
+## 2. Công thức Toán học, 5 Ràng buộc Cứng & Bộ Kiểm chứng Giải tay 5×3
+
+- **Giờ ước lượng cá nhân & Điểm phù hợp $W_{i,j}$:**
+  $$h_{i,j} = \max\!\left(1, \lceil \max(0.5, SP_i) \cdot \max(0.5, v_j) \rceil\right), \quad W_{i,j} = \alpha (100 \cdot P_i) + \beta S_{i,j} + \gamma C_{i,j}$$
+  với mặc định $\alpha = 0.45$ (TOPSIS Priority $P_i \in [0, 1]$), $\beta = 0.35$ (TF-IDF Cosine kỹ năng $S_{i,j} \in [0, 100]$), $\gamma = 0.20$ (ngữ cảnh lịch sử 4 mức $C_{i,j} \in \{0, 30, 70, 100\}$).
+- **Hàm mục tiêu tối đa hóa trên số nguyên Int64 & Cân bằng tải Min-Max:**
+  $$\max Z = \sum_{i=1}^{M}\sum_{j=1}^{N} \text{round}(100 \cdot W_{i,j}) \cdot x_{i,j} - \lambda \cdot L_{\max}$$
+  với $\lambda = 50$ và 5 ràng buộc cứng: (1) Đủ kỹ năng bắt buộc & chặn vai trò `Viewer` ($x_{i,j} = 0$); (2) Mỗi việc giao tối đa 1 người ($\sum_j x_{i,j} \le 1$, việc thiếu năng lực tự đẩy an toàn vào `UnassignedBacklog`); (3) Không vượt quỹ giờ khả dụng $H_j^{\text{avail}} = H_j^{\text{cap}} - H_j^{\text{active}}$; (4) Trần công việc $\le \max(0, K_{\max} - \text{ActiveTasks}_j)$; (5) Tuyến tính hóa tải đỉnh $100 \cdot (H_j^{\text{active}} + \sum_i h_{i,j} x_{i,j}) \le L_{\max} \cdot \max(H_j^{\text{cap}}, H_j^{\text{active}})$.
+- **Kết quả Bộ Kiểm chứng Giải tay chuẩn 5×3** (An $H^{\text{avail}}=16$h, Bình $20$h, Chi $12$h; 5 việc `T1..T5` lần lượt $10$h, $10$h, $6$h, $6$h, $10$h):
+  - **Greedy Có Ràng buộc** gán `T3 -> D2` khiến `D2` còn $4$h không đủ gánh `T5 (10h Backend)` $\Rightarrow$ chỉ xếp được **4/5 việc** ($\sum W = 309.75$).
+  - **CP-SAT Toàn cục** chủ động đẩy `T3 -> D3` (đổi $-15.00$đ để cứu `T5 -> D2` lấy $+48.50$đ $\Rightarrow$ lãi ròng $+33.50$đ): xếp trọn **5/5 việc**, $\sum W = 343.25$, $L_{\max}^* = 100\%$, $Z^* = 34325 - 50 \times 100 = \mathbf{29325}$, 0% vi phạm ràng buộc cứng.
+
+---
+
+## 3. Nhật ký Phản chứng Counterfactual, Redis Staging & Commit MySQL
+
+- **Chống ảo giác LLM (`VerifyAndNormalizeRubric`):** Nếu bật chấm ngữ cảnh bằng Gemini cho dữ liệu dự án thật, mọi `MatchedTaskId` do LLM sinh ra đều bị đối chiếu với lịch sử 10 việc gần nhất của nhân sự đó; ID bịa lập tức bị ép về `0` điểm ngữ cảnh.
+- **Nhật ký Phản chứng Counterfactual:** Mỗi dòng phân công kèm Top-2 `RunnerUps` giải thích rõ lý do loại từng ứng viên khác (thiếu kỹ năng, vượt quỹ giờ, vượt số việc tối đa $K_{\max}$, hay bị hoán đổi tối ưu toàn cục để cứu việc sau).
+- **An toàn 2 pha Redis $\rightarrow$ MySQL & RBAC:** `POST solve` nháp kế hoạch vào Redis với tiền tố `alloc_{Guid}` (TTL 2 giờ); `POST apply` kiểm tra đồng thời `issue.assign` và `issue.update`, khóa không cho commit mẫu demo giải tay, chống commit lặp (`409 Conflict`), cho phép điều phối viên chỉnh tay người nhận + ghi lý do (`Overridden`) và ghi đầy đủ vào `AiAssignmentRun` (`Strategy = "Hybrid"`), `AiAssignmentCandidate`, `AiAssignmentDecision`, `IssueAssignmentHistory` và `ActivityLog`.
+
+---
+
 ## 9. Bảng Tổng Hợp Tham Chiếu Mã Nguồn Toàn Bộ Module AI
 
 | Nhóm Nghiệp Vụ | Tên Lớp / Tệp Mã Nguồn | Đường Dẫn Mã Nguồn Cụ Thể |
@@ -1919,7 +2044,7 @@ Tài liệu này tổng hợp toàn bộ câu hỏi và câu trả lời chuẩn
 | **MCP Backlog** | `BacklogTools` | [`BacklogTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/BacklogTools.cs) |
 | **MCP Sprint Velocity** | `SprintTools` | [`SprintTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/SprintTools.cs) |
 | **MCP Team Capacity** | `TeamTools` | [`TeamTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/TeamTools.cs) |
-| **Standalone MCP Server** | `ProjectMgmt.McpServer` | [`Program.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.McpServer/Program.cs) |
+| **MCP Stdio Server (`--mcp-stdio`)** | `McpStdioServer` & `McpScopeAuthContext` | [`McpStdioServer.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/McpStdioServer.cs) |
 | **Angular SSE Client** | `AiAgentService` | [`ai-agent.service.ts`](file:///c:/Users/hoang/Downloads/ProjectMgmt/frontend/projectmgmt-web/src/app/core/services/ai-agent.service.ts) |
 | **Angular Modal Component** | `AiDecomposeModalComponent` | [`ai-decompose-modal.ts`](file:///c:/Users/hoang/Downloads/ProjectMgmt/frontend/projectmgmt-web/src/app/features/backlog/components/ai-decompose-modal/ai-decompose-modal.ts) |
 | **Angular Excel OpenXML Engine** | `ExcelDataService` | [`excel-data.service.ts`](file:///c:/Users/hoang/Downloads/ProjectMgmt/frontend/projectmgmt-web/src/app/core/services/excel-data.service.ts) |
@@ -1932,3 +2057,12 @@ Tài liệu này tổng hợp toàn bộ câu hỏi và câu trả lời chuẩn
 | **Deep Link Spec Hub** | `SpecHubPageComponent` | [`spec-hub-page.ts`](file:///c:/Users/hoang/Downloads/ProjectMgmt/frontend/projectmgmt-web/src/app/features/spec-hub/spec-hub-page.ts) |
 | **Store Tác Vụ Nhanh AI Ngầm** | `AiQuickActionService` | [`ai-quick-action.service.ts`](file:///c:/Users/hoang/Downloads/ProjectMgmt/frontend/projectmgmt-web/src/app/core/services/ai-quick-action.service.ts) |
 | **Khay Xác Nhận Tác Vụ Nhanh Toàn Cục** | `AiQuickActionTrayComponent` | [`ai-quick-action-tray.component.ts`](file:///c:/Users/hoang/Downloads/ProjectMgmt/frontend/projectmgmt-web/src/app/shared/components/ai-quick-action-tray/ai-quick-action-tray.component.ts) |
+| **Hợp đồng & Domain BWM + TOPSIS** | `PrioritizationContracts` | [`PrioritizationContracts.cs`](../../ProjectMgmt.Modules.Planning/Domain/Prioritization/PrioritizationContracts.cs) |
+| **Bộ Giải LP Trọng Số BWM & TOPSIS** | `BwmWeightSolver` & `TopsisTaskRanker` | [`BwmWeightSolver.cs`](../../ProjectMgmt.Modules.Planning/Application/Prioritization/BwmWeightSolver.cs) |
+| **Dịch Vụ & API Xếp Hạng Ưu Tiên** | `ProjectPrioritizationService` & `PrioritizationController` | [`PrioritizationController.cs`](../../ProjectMgmt.Solution/Controllers/PrioritizationController.cs) |
+| **Kiểm Thử Đơn Vị BWM + TOPSIS** | `BwmTopsisPrioritizationTests` | [`BwmTopsisPrioritizationTests.cs`](../../ProjectMgmt.Tests/Services/BwmTopsisPrioritizationTests.cs) |
+| **Client Dịch Vụ Xếp Hạng TOPSIS** | `PrioritizationService` (API client cấu hình BWM & TOPSIS) | [`prioritization.service.ts`](../../frontend/projectmgmt-web/src/app/core/services/prioritization.service.ts) |
+| **Hợp đồng & Chấm Điểm Phù Hợp CP-SAT** | `AllocationContracts` & `GroundedSuitabilityScorer` | [`AllocationContracts.cs`](../../ProjectMgmt.Modules.Planning/Domain/Allocation/AllocationContracts.cs) |
+| **Bộ Giải Tối Ưu Tổ Hợp CP-SAT** | `CpSatSprintAllocationSolver` (tích hợp tự động trong `AiSprintDecompositionService`) | [`CpSatSprintAllocationSolver.cs`](../../ProjectMgmt.Modules.Planning/Application/Allocation/CpSatSprintAllocationSolver.cs) |
+| **Dịch Vụ & API Điều Phối Nhân Sự** | `SprintAllocationService` & `SprintAllocationController` | [`SprintAllocationController.cs`](../../ProjectMgmt.Solution/Controllers/SprintAllocationController.cs) |
+| **Kiểm Thử Đơn Vị & Tích Hợp CP-SAT** | `CpSatSprintAllocationTests` & `AiDecompositionAndRegenerationMatrixTests` | [`CpSatSprintAllocationTests.cs`](../../ProjectMgmt.Tests/Services/CpSatSprintAllocationTests.cs) |

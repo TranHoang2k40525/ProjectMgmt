@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using DeliveryIntelligence.Application.Dto;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using ProjectMgmt.Tests.Support;
 using Xunit;
 
@@ -42,6 +43,22 @@ public class IssueApiMySqlTests(DeliveryApiFixture fixture) : IClassFixture<Deli
     private static readonly string DemoIssues = $"/api/projects/{SharedTestData.ProjectId}/issues";
 
     private HttpClient As(Guid? userId) => fixture.Factory!.CreateClientFor(userId);
+
+    [MySqlFact]
+    public async Task HostDiscoversIssueControllers()
+    {
+        var descriptors = fixture.Factory!.Services.GetRequiredService<Microsoft.AspNetCore.Mvc.Infrastructure.IActionDescriptorCollectionProvider>();
+        Assert.Contains(descriptors.ActionDescriptors.Items, descriptor =>
+            descriptor is Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor controller
+            && controller.ControllerTypeInfo.AsType() == typeof(ProjectMgmt.Solution.Controllers.IssuesController));
+        using var scope = fixture.Factory.Services.CreateScope();
+        var planning = scope.ServiceProvider.GetRequiredService<Planning.Infrastructure.PlanningDbContext>();
+        Assert.Equal(new MySqlConnector.MySqlConnectionStringBuilder(fixture.Database.ConnectionString).Database,
+            planning.Database.GetDbConnection().Database);
+        var anonymous = await As(null).GetAsync(DemoIssues);
+        Assert.True(anonymous.StatusCode == HttpStatusCode.Unauthorized,
+            $"Expected authentication challenge, received {anonymous.StatusCode}: {await anonymous.Content.ReadAsStringAsync()}");
+    }
 
     [MySqlFact]
     public async Task ListRequiresAuthenticationAndProjectMembership()
@@ -251,20 +268,24 @@ public class IssueApiMySqlTests(DeliveryApiFixture fixture) : IClassFixture<Deli
     }
 
     [MySqlFact]
-    public async Task ReleaseLinksReportMissingPlanningContract()
+    public async Task ReleaseLinksUseRegisteredPlanningContract()
     {
         var response = await As(SharedTestData.OwnerUserId).GetAsync($"/api/issues/{SharedTestData.BugIssueId}/components");
-        Assert.Equal(HttpStatusCode.NotImplemented, response.StatusCode);
-        Assert.Contains("RELEASE_LOOKUP_UNAVAILABLE", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.NotNull(await response.Content.ReadFromJsonAsync<IssueReleaseLinksDto>());
     }
 
     [MySqlFact]
-    public async Task TransitionEndpointReportsMissingWorkflowContract()
+    public async Task TransitionEndpointUsesRegisteredWorkflowContract()
     {
         var response = await As(SharedTestData.OwnerUserId).PostAsJsonAsync($"/api/issues/{SharedTestData.BugIssueId}/transition",
             new TransitionIssueDto { TargetStatusId = SharedTestData.InProgressStatusId });
-        Assert.Equal(HttpStatusCode.NotImplemented, response.StatusCode);
-        Assert.Contains("WORKFLOW_VALIDATION_UNAVAILABLE", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var result = await response.Content.ReadFromJsonAsync<IssueTransitionResultDto>();
+        Assert.Equal(SharedTestData.InProgressStatusId, result!.NewStatusId);
+        var persisted = await As(SharedTestData.OwnerUserId).GetFromJsonAsync<IssueDetailDto>(
+            $"/api/issues/{SharedTestData.BugIssueId}/core");
+        Assert.Equal(result.NewStatusId, persisted!.StatusId);
     }
 
     [MySqlFact]

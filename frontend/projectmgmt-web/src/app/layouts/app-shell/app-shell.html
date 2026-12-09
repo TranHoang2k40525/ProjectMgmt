@@ -135,7 +135,7 @@
         [title]="'Xem / Đổi ảnh đại diện: ' + user.displayName"
         class="relative p-0.5 rounded-full hover:ring-2 hover:ring-primary transition-all cursor-pointer group shrink-0">
         @if (currentResolvedAvatarUrl()) {
-        <img [src]="currentResolvedAvatarUrl()" [alt]="user.displayName" (error)="useAvatarFallback($event)"
+        <img [src]="currentResolvedAvatarUrl()" [alt]="user.displayName" (error)="useAvatarFallback()"
           class="w-7 h-7 sm:w-8 sm:h-8 rounded-full object-cover ring-2 ring-primary/30 shrink-0" />
         } @else {
         <div

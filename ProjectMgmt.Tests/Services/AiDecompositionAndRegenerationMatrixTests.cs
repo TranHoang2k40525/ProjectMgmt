@@ -756,4 +756,213 @@ public class AiDecompositionAndRegenerationMatrixTests
             Assert.Contains("Ghi chú bổ sung từ Product Owner", extracted);
         }
     }
+
+    [Theory]
+    [InlineData(false, 7)]
+    [InlineData(true, 7)]
+    [InlineData(false, 80)]
+    public async Task ExecutePipeline_RunsCpSatAllocationAcrossRoles_ExcludesViewer_AndNeverFabricatesCitations(bool allViewers, int backendHours)
+    {
+        var suffix = Guid.NewGuid().ToString("N");
+        await using var planningDb = new TestPlanningDbContext(
+            new DbContextOptionsBuilder<PlanningDbContext>().UseInMemoryDatabase($"CpSat_Plan_{suffix}").Options);
+        await using var identityDb = new TestIdentityDbContext(
+            new DbContextOptionsBuilder<IdentityExperienceDbContext>().UseInMemoryDatabase($"CpSat_Id_{suffix}").Options);
+        await using var deliveryDb = new TestDeliveryDbContext(
+            new DbContextOptionsBuilder<DeliveryIntelligenceDbContext>().UseInMemoryDatabase($"CpSat_Del_{suffix}").Options);
+
+        var orgId = Guid.NewGuid();
+        var projectId = Guid.NewGuid();
+        var leadId = Guid.NewGuid();
+        var beId = Guid.NewGuid();
+        var feId = Guid.NewGuid();
+        var qaId = Guid.NewGuid();
+        var viewerId = Guid.NewGuid();
+
+        planningDb.Projects.Add(new Project
+        {
+            Id = projectId,
+            OrgId = orgId,
+            Name = "Ứng dụng AI quản lý dự án",
+            ProjectKey = "UDATQLDA",
+            LeadUserId = leadId
+        });
+
+        // Seed diagram SVG (more recent) + real Spec doc (slightly older)
+        var svgDocId = Guid.NewGuid();
+        var specDocId = Guid.NewGuid();
+        planningDb.ProjectDocuments.AddRange(
+            new ProjectDocument
+            {
+                Id = svgDocId,
+                ProjectId = projectId,
+                Name = "Bieu_Do_Hoat_Dong.svg",
+                RelativePath = "Bieu_Do_Hoat_Dong.svg",
+                Title = "Sơ đồ hoạt động SVG",
+                Extension = ".svg",
+                Content = "<svg><text>Diagram only</text></svg>",
+                CreatedByUserId = leadId,
+                UpdatedAt = DateTime.UtcNow
+            },
+            new ProjectDocument
+            {
+                Id = specDocId,
+                ProjectId = projectId,
+                Name = "Dac_Ta_Xac_Thuc.md",
+                RelativePath = "Dac_Ta_Xac_Thuc.md",
+                Title = "Đặc tả xác thực & bảo mật",
+                Extension = ".md",
+                Content = "# Mục 1: Đăng nhập JWT\nHỗ trợ xác thực OTP và refresh token.",
+                CreatedByUserId = leadId,
+                UpdatedAt = DateTime.UtcNow.AddMinutes(-10)
+            });
+
+        var devRoleId = Guid.NewGuid();
+        var viewerRoleId = Guid.NewGuid();
+        var leadRoleId = Guid.NewGuid();
+        identityDb.Roles.AddRange(
+            new Role { Id = leadRoleId, Name = "ProjectManager", Scope = "Project" },
+            new Role { Id = devRoleId, Name = "Developer", Scope = "Project" },
+            new Role { Id = viewerRoleId, Name = "Viewer", Scope = "Project" });
+
+        void SeedUser(Guid uid, string name, string jobTitle, Guid roleId)
+        {
+            identityDb.Users.Add(new User
+            {
+                Id = uid,
+                Email = $"{uid:N}@test.local",
+                NormalizedEmail = $"{uid:N}@TEST.LOCAL",
+                PasswordHash = "HASH",
+                SecurityStamp = Guid.NewGuid(),
+                IsActive = !allViewers || uid != leadId,
+                IsEmailVerified = true
+            });
+            identityDb.UserProfiles.Add(new UserProfile
+            {
+                Id = Guid.NewGuid(),
+                UserId = uid,
+                DisplayName = name,
+                JobTitle = jobTitle,
+                SeniorityLevel = "Senior",
+                UpdatedAt = DateTime.UtcNow
+            });
+            identityDb.UserRoles.Add(new UserRole
+            {
+                Id = Guid.NewGuid(),
+                UserId = uid,
+                RoleId = allViewers ? viewerRoleId : roleId,
+                ScopeType = "Project",
+                ScopeId = projectId
+            });
+        }
+
+        SeedUser(leadId, "Hoàng Hải Hậu", "Project Director", leadRoleId);
+        SeedUser(beId, "Phạm Đức Anh", "Backend Engineer (.NET C# API)", devRoleId);
+        SeedUser(feId, "Vũ Hoàng Nam", "Frontend Engineer (Angular UI Tailwind)", devRoleId);
+        SeedUser(qaId, "Đặng Phương Thảo", "QA Engineer (Playwright Testing)", devRoleId);
+        SeedUser(viewerId, "Bùi Quang Huy", "Viewer", viewerRoleId);
+
+        await planningDb.SaveChangesAsync();
+        await identityDb.SaveChangesAsync();
+
+        var sampleJson = JsonSerializer.Serialize(new AiSprintProposalDto
+        {
+            SprintGoal = "Xây dựng phân hệ xác thực đơn trách nhiệm",
+            Rationale = "Tách nhỏ Story Đăng nhập khỏi Đăng ký & Hồ sơ",
+            Tasks =
+            [
+                new ProposedTaskDto
+                {
+                    Id = "task_01",
+                    Title = "Là người dùng, tôi muốn đăng nhập bằng JWT để truy cập không gian làm việc an toàn",
+                    Description = "Triển khai luồng đăng nhập JWT và refresh token",
+                    Type = "Story",
+                    Priority = "High",
+                    StoryPoints = 5,
+                    EstimatedHours = 20, // Deliberately different from sum of subtasks (7 + 6 + 5 = 18)
+                    RawBusinessValue = 8,
+                    RawTimeCriticality = 8,
+                    RawRiskReduction = 5,
+                    DocumentCitations = ["Bieu_Do_Hoat_Dong.svg - Sơ đồ", "Tài liệu không tồn tại.md"],
+                    AcceptanceCriteria = ["Đăng nhập trả về JWT hợp lệ", "Sai mật khẩu trả 401"],
+                    Subtasks =
+                    [
+                        new ProposedSubTaskDto { Id = "sub_be", Title = "Xây dựng API đăng nhập JWT & refresh token", Role = "Backend", EstimatedHours = backendHours, StoryPoints = 2 },
+                        new ProposedSubTaskDto { Id = "sub_fe", Title = "Xây dựng giao diện Angular form đăng nhập", Role = "Frontend", EstimatedHours = 6, StoryPoints = 2 },
+                        new ProposedSubTaskDto { Id = "sub_qa", Title = "Kiểm thử E2E Playwright luồng đăng nhập & bảo mật", Role = "QA", EstimatedHours = 5, StoryPoints = 1 }
+                    ]
+                }
+            ]
+        });
+
+        var aiClient = new ConfigurableMockAiClient(streamOutput: sampleJson, generateOutput: sampleJson);
+        var specTools = new SpecHubTools(planningDb, new NoOpSpecHubStorageService(), NullLogger<SpecHubTools>.Instance);
+        var backlogTools = new BacklogTools(deliveryDb, planningDb);
+        var sprintTools = new SprintTools(planningDb, deliveryDb);
+        var teamTools = new TeamTools(planningDb, identityDb, deliveryDb);
+
+        var service = new AiSprintDecompositionService(
+            aiClient,
+            new NoOpVectorSearch(),
+            new NoOpTraceService(),
+            planningDb,
+            specTools,
+            backlogTools,
+            sprintTools,
+            teamTools,
+            new PromptTemplateService(NullLogger<PromptTemplateService>.Instance),
+            NullLogger<AiSprintDecompositionService>.Instance);
+
+        AiSprintProposalDto? finalProposal = null;
+        await service.ExecutePipelineAsync(
+            sessionId: $"sess_cpsat_{suffix}",
+            scope: new ProjectScopeContext(orgId, projectId, leadId),
+            targetSprintId: null,
+            extractedDocumentContent: "Hoạch định luồng xác thực người dùng.",
+            userPrompt: "Lên kế hoạch luồng đăng nhập cho team",
+            onStepProgress: (_, _, _, _, _) => Task.CompletedTask,
+            onToolCall: (_, _, _, _) => Task.CompletedTask,
+            onThoughtDelta: _ => Task.CompletedTask,
+            onProposalReady: p => { finalProposal = p; return Task.CompletedTask; });
+
+        Assert.NotNull(finalProposal);
+        var story = Assert.Single(finalProposal!.Tasks);
+
+        // 1. Parent hours synced cleanly with subtasks (7 + 6 + 5 = 18h)
+        Assert.Equal(backendHours + 11m, story.EstimatedHours);
+
+        // 2. BWM-TOPSIS ran and attached priority score & rank
+        Assert.NotNull(story.TopsisPriorityScore);
+        Assert.Equal(1, story.TopsisRank);
+
+        if (allViewers)
+        {
+            Assert.Null(story.AssigneeUserId);
+            Assert.All(story.Subtasks, sub => Assert.Null(sub.AssigneeUserId));
+            Assert.Contains(finalProposal.Warnings, warning => warning.Contains("Viewer", StringComparison.Ordinal));
+            return;
+        }
+
+        if (backendHours > 40)
+        {
+            Assert.Contains(finalProposal.Warnings, warning => warning.Contains("quỹ giờ", StringComparison.Ordinal));
+            Assert.DoesNotContain(story.Subtasks, sub => sub.AssigneeUserId == viewerId);
+            return;
+        }
+
+        // 3. OR-Tools CP-SAT ran, matched BE/FE/QA by skill, and excluded Viewer
+        var subBe = Assert.Single(story.Subtasks, s => s.Id == "sub_be");
+        var subFe = Assert.Single(story.Subtasks, s => s.Id == "sub_fe");
+        var subQa = Assert.Single(story.Subtasks, s => s.Id == "sub_qa");
+        Assert.Equal(beId, subBe.AssigneeUserId);
+        Assert.Equal(feId, subFe.AssigneeUserId);
+        Assert.Equal(qaId, subQa.AssigneeUserId);
+        Assert.DoesNotContain(story.Subtasks, s => s.AssigneeUserId == viewerId);
+        Assert.Contains("OR-Tools CP-SAT", story.AiRationale, StringComparison.OrdinalIgnoreCase);
+
+        // 4. SVG diagram citations and fake file citations were scrubbed; NO fabricated "Mục Phần II" added
+        Assert.DoesNotContain(story.DocumentCitations, c => c.Contains("Bieu_Do_Hoat_Dong.svg", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(story.DocumentCitations, c => c.Contains("Mục Phần II", StringComparison.OrdinalIgnoreCase));
+        Assert.Empty(story.DocumentCitations);
+    }
 }

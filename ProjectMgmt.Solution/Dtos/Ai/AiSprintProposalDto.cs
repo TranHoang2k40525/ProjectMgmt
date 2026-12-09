@@ -84,6 +84,8 @@ public sealed class AiSprintProposalDto
     public List<string> AppliedPriorities { get; set; } = [];
     public List<string> AppliedIssueTypes { get; set; } = [];
     public List<string> AppliedLabels { get; set; } = [];
+    public Dictionary<string, double>? AppliedBwmWeights { get; set; }
+    public double? BwmConsistencyRatio { get; set; }
     public List<string> Warnings { get; set; } = [];
     public List<ProposedTaskDto> Tasks { get; set; } = [];
     public int TotalConversationTurns { get; set; }
@@ -125,6 +127,11 @@ public sealed class ProposedTaskDto
     public decimal StoryPoints { get; set; } = 3;
     public decimal EstimatedHours { get; set; } = 8;
     public decimal RemainingHours { get; set; } = 8;
+    public decimal? RawBusinessValue { get; set; }
+    public decimal? RawTimeCriticality { get; set; }
+    public decimal? RawRiskReduction { get; set; }
+    public double? TopsisPriorityScore { get; set; }
+    public int? TopsisRank { get; set; }
     public Guid? AssigneeUserId { get; set; }
     public string? AssigneeName { get; set; }
     public List<string> Tags { get; set; } = [];

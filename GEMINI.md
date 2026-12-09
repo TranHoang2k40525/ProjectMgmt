@@ -112,3 +112,35 @@
   - Dự án luôn duy trì tệp tài liệu tổng hợp toàn diện `docs/ai/CAM-NANG-TOAN-DIEN-MODULE-AI.md` chứa trọn vẹn nội dung của toàn bộ các chuyên đề để người đọc có thể đọc liền mạch từ đầu đến cuối.
 - **TIÊU CHUẨN SƠ ĐỒ KHÔNG LỘ MÃ NGUỒN (ARCHITECTURAL PURITY IN DIAGRAMS)**:
   - Mọi sơ đồ Mermaid (Use Case, Sequence, Activity, Architecture, Memory) tuyệt đối không để lộ tên tệp mã nguồn (`.cs`, `.ts`, `.html`), tên công nghệ cụ thể trong nhãn, địa chỉ mạng hay tên hàm lập trình (method names). Bắt buộc sử dụng định danh vai trò kiến trúc và mô tả hành vi nghiệp vụ chuẩn mực.
+
+---
+
+## 7. TIÊU CHUẨN THIẾT KẾ SLIDE THUYẾT TRÌNH POWERPOINT (EXECUTIVE PPTX RULE)
+- **BẮT BUỘC CHẠY BẰNG POWERPOINT (`.pptx`) & SỬ DỤNG BỘ SKILL SLIDE**:
+  - Mọi bài thuyết trình bắt buộc xuất ra định dạng PowerPoint gốc (`.pptx`), tuân thủ quy chuẩn thiết kế của các skill `pptx`, `pptx-generator`, `slide-architect` và Brand Theme `projectmgmt-brand-slides`.
+- **QUY TẮC 1-Ý-1-SLIDE & TỐI ĐA 30–40 CHỮ MỖI SLIDE**:
+  - Mỗi slide chỉ truyền tải **một luận điểm cốt lõi duy nhất**, tổng số chữ hiển thị trên mặt slide **tối đa 30–40 chữ** (cấm tuyệt đối tình trạng nhồi chữ, gạch đầu dòng dài lê thê hay tường văn bản).
+  - Toàn bộ lời giải thích chi tiết được đưa vào phần **Ghi chú người trình bày (Speaker Notes)** của từng slide.
+  - Ưu tiên tối đa **sơ đồ kiến trúc trực quan, biểu đồ dữ liệu gốc, thẻ so sánh, con số nổi bật (Big Metric) và ảnh chụp màn hình sản phẩm sắc nét**.
+  - Bố cục phải biến hóa đa dạng giữa các slide kế tiếp nhau, không lặp lại đơn điệu cùng một khung mẫu.
+- **TUYỆT ĐỐI KHÔNG LỘ MÃ NGUỒN, TÊN HÀM, TÊN FILE, TÊN BẢNG KỸ THUẬT**:
+  - Cấm tuyệt đối xuất hiện tên tệp mã nguồn (`.cs`, `.ts`, `.html`, `.json`, `.sql`), tên hàm/phương thức lập trình, tên biến, tên lớp code, tên bảng/cột vật lý CSDL hay chuỗi định danh công cụ thô trên slide và trong lời trình bày.
+  - Chỉ được dùng **tên vai trò kiến trúc và mô tả nghiệp vụ chuẩn mực** (cho phép giữ thuật ngữ chuyên ngành tiếng Anh phổ thông như *Hybrid RAG*, *Best-Worst Method*, *Constraint Programming*, *Circuit Breaker* kèm diễn giải tiếng Việt tự nhiên).
+- **BẮT BUỘC HIỆU ỨNG CHUYỂN CẢNH & HOẠT HỌA TRONG POWERPOINT**:
+  - Mọi slide bắt buộc có **hiệu ứng chuyển cảnh mượt mà** (PowerPoint native `<p:transition>`) và **hoạt họa xuất hiện tuần tự từng thành phần** (PowerPoint native `<p:timing>` entrance animations) để bài trình chiếu sinh động, cuốn hút khi chạy F5.
+- **LOẠI BỎ HOÀN TOÀN DẤU VẾT AI & BẢO MẬT TUYỆT ĐỐI**:
+  - Văn phong tự nhiên như con người biên soạn, sắc bén, giàu tính thuyết phục; nghiêm cấm lời văn sáo rỗng kiểu AI, cấm emoji bàn phím, cấm tuyệt đối rò rỉ email cá nhân, mật khẩu, khóa API, token hay địa chỉ IP trên slide và ảnh chụp.
+
+---
+
+## 8. TIÊU CHUẨN SẢN XUẤT VIDEO THUYẾT TRÌNH & ĐÀO TẠO (HUMAN-GRADE VIDEO RULE)
+- **KHÔNG LỘ MÃ NGUỒN / TÊN HÀM / TÊN FILE / TÊN BẢNG**:
+  - Áp dụng đồng bộ quy tắc cấm lộ mã nguồn, tên tệp, tên hàm, tên bảng kỹ thuật trên toàn bộ hình ảnh, phụ đề, sơ đồ và lời thuyết trình video; chỉ dùng tên khái niệm nghiệp vụ/kiến trúc (cho phép thuật ngữ tiếng Anh chuyên ngành có dịch sang tiếng Việt).
+- **VĂN PHONG CON NGƯỜI, CUỐN HÚT, NHỊP ĐỘ TỰ NHIÊN & CÓ NHẠC NỀN**:
+  - Lời dẫn phải được viết theo lối kể chuyện tự nhiên của người thuyết trình thực thụ (có câu hỏi gợi mở, ví dụ thực tiễn, nhấn nhá chuyển ý), tuyệt đối không đọc thuộc lòng văn phong AI cứng nhắc hay gây buồn ngủ.
+  - Nhịp độ giọng đọc vừa phải, rõ ràng, có khoảng nghỉ tự nhiên để người nghe kịp tiếp thu; kết hợp **nhạc nền tinh tế** tự động hạ âm lượng (audio ducking) khi người dẫn nói để tăng sức hút.
+- **YÊU CẦU ĐẶC THÙ CHO VIDEO HƯỚNG DẪN & ÔN LUYỆN (VIDEO 2)**:
+  - Thời lượng tối thiểu **45 đến 60 phút**, độ phân giải sắc nét Full HD, có giọng đọc truyền cảm và phụ đề tiếng Việt chuẩn xác.
+  - Bắt buộc tích hợp **phần chạy thực tế ứng dụng đi từ đầu tới cuối qua toàn bộ các màn hình** (đặc biệt trình diễn chi tiết toàn bộ luồng tính năng AI) để người xem nhìn tận mắt cách vận hành hệ thống.
+- **KIỂM DUYỆT BẢO MẬT & CHẤT LƯỢNG TRƯỚC KHI BÀN GIAO**:
+  - Bắt buộc kiểm tra khung hình kết xuất thực tế, kiểm tra đồng bộ âm thanh – phụ đề và đảm bảo 0% rò rỉ thông tin nhạy cảm (mật khẩu, email cá nhân, secret key, token).

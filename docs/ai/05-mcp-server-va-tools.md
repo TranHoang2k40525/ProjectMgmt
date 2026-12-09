@@ -9,9 +9,9 @@
 
 ### 1.2. Tại sao Dự án áp dụng Chuẩn MCP & Cơ chế Gọi MCP Có Chọn Lọc (Selective Invocation)?
 1. **Chuẩn hóa công cụ (Tool Standardisation)**: Mọi công cụ AI trong dự án đều có lược đồ tham số (`inputSchema`) định dạng JSON Schema rõ ràng, giúp AI tự hiểu cách gọi hàm với xác suất chính xác cao.
-2. **Kiến trúc Lưỡng hình (Dual-Form Deployment)**:
+2. **Kiến trúc Lưỡng hình Hợp nhất (Unified Dual-Mode Deployment trong cùng `ProjectMgmt.Solution`)**:
    - **Hình thái In-Process**: Chạy trực tiếp trong tiến trình ASP.NET Core để phục vụ người dùng trên Web với độ trễ cực thấp (mili-giây).
-   - **Hình thái Standalone Stdio**: Chạy dưới dạng tiến trình Console độc lập, cho phép các Agent bên ngoài (Claude Desktop, Cursor IDE, Roo Code, Gemini CLI) kết nối và thao tác với dự án qua luồng Stdio.
+   - **Hình thái Stdio (`--mcp-stdio`)**: Khởi chạy trực tiếp `ProjectMgmt.Solution` với tham số `--mcp-stdio`, tắt hoàn toàn log ra stdout để chạy vòng lặp JSON-RPC 2.0 thuần túy trên luồng Stdio, dùng chung 100% `IMcpToolRegistry` và 8 công cụ với Web API (không nhân bản mã nguồn), cho phép các Agent bên ngoài (Claude Desktop, Cursor IDE, Roo Code, Gemini CLI) kết nối an toàn.
 3. **Gọi MCP Có Chọn Lọc Theo Ý Định & Ngữ Cảnh (Selective MCP Invocation)**:
    - Trợ Lý AI **không gọi đồng loạt toàn bộ MCP Tools ở mọi tin nhắn** nhằm tránh độ trễ thừa, tránh tốn token và giữ câu trả lời tập trung đúng vào câu hỏi của người dùng.
    - Cơ chế lập kế hoạch ngữ cảnh phân tách thành 4 chế độ rõ ràng:
@@ -72,7 +72,7 @@ Hệ thống cung cấp **8 công cụ cốt lõi** phục vụ lập kế hoạ
 | **backlog_get_stories** | `projectId` (string, required) | Toàn bộ hạng mục trong Product Backlog (`SprintId = null`): `Id`, `IssueKey`, `Title`, `IssueType`, `IsUserStory`, `Priority`, `StatusName`, `Labels`, `EpicTitle`, `StoryPoints`, `EstimatedHours`, `ExistingSubtasks` và `AcceptanceCriteria` | [`BacklogTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/BacklogTools.cs) |
 | **sprint_get_history_and_velocity** | `projectId` (string, required) | Vận tốc trung bình (Velocity), danh sách **toàn bộ Sprint theo mọi trạng thái (`Completed`, `Active`, `Future`)** trong `AllSprints` kèm đầy đủ danh sách công việc (`IssueKey`, `Title`, `Type`, `Status`, `Priority`, `StoryPoints`, `EstimatedHours`, `AssigneeId`, `AssigneeName`), các hạng mục dở dang từ Sprint trước và khuyến nghị Rollover | [`SprintTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/SprintTools.cs) |
 | **team_get_dev_capacities** | `projectId` (string, required) | Danh sách kỹ sư (Developers, QA), chuyên môn (Frontend, Backend, Tester), số giờ khả dụng | [`TeamTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/TeamTools.cs) |
-| **ai_sprint_plan_propose** | `projectId` (string), `meetingNotes` (string), `targetStoryIds` (array) | Đề xuất Sprint Goal, Epics, Tasks độc lập hoặc kèm Subtasks, liên kết hạng mục Backlog (`sourceBacklogIssueId`) và trích dẫn tài liệu | [`Program.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.McpServer/Program.cs) |
+| **ai_sprint_plan_propose** | `projectId` (string), `meetingNotes` (string), `targetStoryIds` (array) | Đề xuất Sprint Goal, Epics, Tasks độc lập hoặc kèm Subtasks, liên kết hạng mục Backlog (`sourceBacklogIssueId`) và trích dẫn tài liệu | [`PlanningTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/PlanningTools.cs) |
 
 ---
 
@@ -193,7 +193,7 @@ Hệ thống cung cấp **8 công cụ cốt lõi** phục vụ lập kế hoạ
 
 ## 4. Hướng Dẫn Cấu Hình Kết Nối cho AI Agents Bên Ngoài
 
-Máy chủ Stdio MCP Server của dự án được biên dịch tại [`ProjectMgmt.McpServer`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.McpServer). Bất kỳ AI Client nào hỗ trợ chuẩn MCP đều có thể kết nối trực tiếp.
+Chế độ máy chủ Stdio MCP Server được hợp nhất trực tiếp bên trong [`ProjectMgmt.Solution`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/McpStdioServer.cs) (kích hoạt bằng tham số `--mcp-stdio`). Bất kỳ AI Client nào hỗ trợ chuẩn MCP đều có thể kết nối trực tiếp mà không cần duy trì một dự án Console tách rời.
 
 ### 4.1. Cấu hình cho Claude Desktop
 Mở tệp cấu hình của Claude Desktop: `%APPDATA%\Claude\claude_desktop_config.json`:
@@ -206,7 +206,9 @@ Mở tệp cấu hình của Claude Desktop: `%APPDATA%\Claude\claude_desktop_co
       "args": [
         "run",
         "--project",
-        "C:\\Users\\hoang\\Downloads\\ProjectMgmt\\ProjectMgmt.McpServer\\ProjectMgmt.McpServer.csproj"
+        "C:\\Users\\hoang\\Downloads\\ProjectMgmt\\ProjectMgmt.Solution\\ProjectMgmt.Solution.csproj",
+        "--",
+        "--mcp-stdio"
       ],
       "env": {
         "ASPNETCORE_ENVIRONMENT": "Development",
@@ -229,7 +231,8 @@ Thêm vào tệp cấu hình MCP của Cursor / Roo Code (`.cursor/mcp.json`):
     "projectmgmt-ai-planner": {
       "command": "dotnet",
       "args": [
-        "C:\\Users\\hoang\\Downloads\\ProjectMgmt\\ProjectMgmt.McpServer\\bin\\Debug\\net10.0\\ProjectMgmt.McpServer.dll"
+        "C:\\Users\\hoang\\Downloads\\ProjectMgmt\\ProjectMgmt.Solution\\bin\\Debug\\net10.0\\ProjectMgmt.Solution.dll",
+        "--mcp-stdio"
       ],
       "env": {
         "ASPNETCORE_ENVIRONMENT": "Development",
@@ -247,12 +250,12 @@ Thêm vào tệp cấu hình MCP của Cursor / Roo Code (`.cursor/mcp.json`):
 
 ## 5. Hướng Dẫn Chạy & Kiểm Thử Tương Tác Qua Terminal Stdio
 
-Người dùng hoặc kiểm thử viên có thể chạy trực tiếp MCP Server từ terminal PowerShell để xác minh giao thức JSON-RPC:
+Người dùng hoặc kiểm thử viên có thể chạy trực tiếp chế độ MCP Stdio từ terminal PowerShell để xác minh giao thức JSON-RPC:
 
-### Bước 1: Khởi động Server
+### Bước 1: Khởi động Server ở chế độ Stdio
 ```powershell
-cd C:\Users\hoang\Downloads\ProjectMgmt\ProjectMgmt.McpServer
-dotnet run
+cd C:\Users\hoang\Downloads\ProjectMgmt\ProjectMgmt.Solution
+dotnet run -- --mcp-stdio
 ```
 
 ### Bước 2: Gửi lệnh Khởi tạo (Initialize)
@@ -278,8 +281,9 @@ Dán dòng JSON sau vào terminal và nhấn Enter:
 | Thành phần | Vai trò kỹ thuật | Liên kết mã nguồn |
 | :--- | :--- | :--- |
 | **AiIndexedMemoryEngine** | Bộ lập kế hoạch gọi MCP có chọn lọc (`PlanContextExecution` & `memory_recall`), tránh gọi dư thừa ở các lượt chào hỏi/hỏi đáp ngắn | [`AiIndexedMemoryEngine.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Services/Ai/AiIndexedMemoryEngine.cs) |
-| **ProjectMgmt.McpServer** | Ứng dụng Console phục vụ kết nối JSON-RPC 2.0 Stdio ngoài | [`Program.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.McpServer/Program.cs) |
-| **McpToolRegistry** | Bộ đăng ký và thực thi 8 công cụ MCP In-Process | [`McpToolRegistry.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/McpToolRegistry.cs) |
+| **McpStdioServer** | Chế độ máy chủ JSON-RPC 2.0 Stdio (`--mcp-stdio`) kèm xác thực phạm vi fail-closed (`McpScopeAuthContext`), dùng chung 100% `IMcpToolRegistry` trong `ProjectMgmt.Solution` | [`McpStdioServer.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/McpStdioServer.cs) |
+| **McpToolRegistry** | Bộ đăng ký và thực thi 8 công cụ MCP dùng chung cho cả In-Process và Stdio | [`McpToolRegistry.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/McpToolRegistry.cs) |
+| **PlanningTools** | Công cụ tổng hợp đề xuất kế hoạch Sprint (`ai_sprint_plan_propose`) | [`PlanningTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/PlanningTools.cs) |
 | **ProjectActiveConfigResolver** | Bộ phân giải cấu hình thực tế đang áp dụng của dự án (Workflow, Priorities, IssueTypes, Labels) | [`ProjectActiveConfigResolver.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Services/Ai/ProjectActiveConfigResolver.cs) |
 | **SpecHubTools** | Công cụ đọc và tìm kiếm tài liệu đặc tả Spec Hub | [`SpecHubTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/SpecHubTools.cs) |
 | **BacklogTools** | Công cụ truy vấn cấu hình dự án (`project_get_active_config`), hạng mục Backlog (`backlog_get_stories`), siêu dữ liệu xuất Excel (`GetExportMetadataAsync`) & ảnh chụp nguồn gốc AI commit (`GetAiCommittedOriginSnapshotAsync`) | [`BacklogTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/BacklogTools.cs) |

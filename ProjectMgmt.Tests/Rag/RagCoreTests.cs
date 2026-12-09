@@ -215,4 +215,15 @@ public class OpenAiCompatibleClientTests
     {
         Assert.Equal(expected, new RagEndpointOptions { Endpoint = endpoint, Model = model }.IsConfigured);
     }
+
+    [Theory]
+    [InlineData("OpenAi", "", false)]
+    [InlineData("openai", "YOUR_API_KEY", false)]
+    [InlineData("OpenAi", "configured-test-key", true)]
+    [InlineData("Ollama", "", true)]
+    public void Cloud_rag_requires_a_configured_key_but_local_embeddings_do_not(string provider, string key, bool expected)
+    {
+        var endpoint = new RagEndpointOptions { Provider = provider, Endpoint = "https://api.example.test/v1", Model = "test-model", ApiKey = key };
+        Assert.Equal(expected, new RagOptions { Enabled = true, Embedding = endpoint }.IsSearchReady);
+    }
 }

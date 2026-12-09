@@ -750,7 +750,7 @@ public class AiAgentController : ControllerBase
         updatedProposal.OrganizationId ??= project.OrgId;
         updatedProposal.UserId ??= userId.Value;
 
-        // AI không chỉnh được (FallbackReason): đề xuất cũ trong staging giữ nguyên, chỉ báo lý do về giao diện.
+        // AI không chỉnh được (FallbackReason): đề xuất cũ trong staging/DB giữ nguyên, chỉ báo lý do về giao diện.
         if (updatedProposal.FallbackReason is null)
         {
             await _stagingService.SaveProposalAsync(request.SessionId, updatedProposal, TimeSpan.FromHours(2), ct);
