@@ -11,6 +11,7 @@ import { ExcelDataService } from '../../../core/services/excel-data.service';
 import { RealtimeService } from '../../../core/realtime/realtime.service';
 import { resolveAvatarUrl } from '../../../core/utils/avatar.utils';
 import { extractCiteDocName, filterUnlinkedCitations } from '../../../core/utils/spec-citation.util';
+import { apiErrorMessage } from '../../../core/http/api-error-message';
 
 @Component({
   selector: 'app-task-detail-drawer',
@@ -1486,9 +1487,9 @@ export class TaskDetailDrawerComponent implements OnDestroy {
           }
         });
       },
-      error: (err: any) => {
+      error: (err: unknown) => {
         this.isUploadingAttachment.set(false);
-        const errorMsg = err?.error?.error || err?.error?.detail || err?.error?.message || err?.message || 'Lỗi khi tải tệp đính kèm lên máy chủ.';
+        const errorMsg = apiErrorMessage(err, 'Lỗi khi tải tệp đính kèm lên máy chủ.');
         this.toastService.error('Đính kèm', errorMsg);
       }
     });
