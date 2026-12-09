@@ -66,16 +66,16 @@ export class BoardPage implements OnInit, AfterViewInit, OnDestroy {
 
   readonly boardTitle = computed(() => {
     const p = this.projectService.currentProject();
-    if ((p as any)?.boardTabTitle) {
-      const t = (p as any).boardTabTitle;
+    if (p?.boardTabTitle) {
+      const t = p.boardTabTitle;
       return t.startsWith('Bảng ') ? t : `Bảng ${t}`;
     }
-    if ((p as any)?.workflowName) {
-      const w = (p as any).workflowName;
+    if (p?.workflowName) {
+      const w = p.workflowName;
       return w.startsWith('Bảng ') ? w : `Bảng ${w}`;
     }
-    if ((p as any)?.boardName) {
-      const bn = (p as any).boardName;
+    if (p?.boardName) {
+      const bn = p.boardName;
       return bn.startsWith('Bảng ') ? bn : `Bảng ${bn}`;
     }
     if (typeof localStorage !== 'undefined' && p?.id) {
@@ -88,18 +88,18 @@ export class BoardPage implements OnInit, AfterViewInit, OnDestroy {
         || sessionStorage.getItem(`projectmgmt.workflow-name.${p.id.toLowerCase()}`);
       if (saved) return saved.startsWith('Bảng ') ? saved : `Bảng ${saved}`;
     }
-    if ((p as any)?.boardName) return (p as any).boardName;
-    if ((p as any)?.managementType === 'Kanban' || p?.type === 'Kanban') return 'Bảng Kanban';
-    if ((p as any)?.managementType) return `Bảng ${(p as any).managementType}`;
+    if (p?.boardName) return p.boardName;
+    if (p?.managementType === 'Kanban' || p?.type === 'Kanban') return 'Bảng Kanban';
+    if (p?.managementType) return `Bảng ${p.managementType}`;
     return 'Bảng Scrum';
   });
 
   readonly isKanbanBoard = computed(() => {
     const p = this.projectService.currentProject();
     const title = this.boardTitle().toLowerCase();
-    const wName = ((p as any)?.workflowName || '').toLowerCase();
-    const tId = ((p as any)?.workflowTemplateId || '').toLowerCase();
-    return (p as any)?.boardType === 'Kanban' || (p as any)?.managementType === 'Kanban' || p?.type === 'Kanban' || title.includes('kanban') || wName.includes('kanban') || tId.includes('kanban');
+    const wName = (p?.workflowName || '').toLowerCase();
+    const tId = (p?.workflowTemplateId || '').toLowerCase();
+    return p?.boardType === 'Kanban' || p?.managementType === 'Kanban' || p?.type === 'Kanban' || title.includes('kanban') || wName.includes('kanban') || tId.includes('kanban');
   });
 
   readonly currentWorkflowName = computed(() => this.boardTitle().replace(/^Bảng\s+/i, '').trim());
