@@ -178,6 +178,18 @@ export interface SpecTreeNode {
   children: SpecTreeNode[];
 }
 
+export interface CreatedSpecItem {
+  id: string;
+  parentId?: string | null;
+  name: string;
+  relativePath: string;
+  title?: string;
+  isDirectory?: boolean;
+  extension?: string | null;
+  fileSize?: number;
+  createdAt?: string;
+}
+
 export interface XlsxSheet {
   name: string;
   rows: string[][];
@@ -204,7 +216,12 @@ export interface SpecFileContent {
   fileSize: number;
   fileType: 'text' | 'pdf' | 'docx' | 'xlsx';
   content?: string;
-  previewData?: DocxPreview | XlsxPreview | any;
+  previewData?: {
+    fileName?: string;
+    extractedHtml?: string;
+    rawText?: string;
+    sheets?: XlsxSheet[];
+  };
   status: 'Draft' | 'Review' | 'Approved';
   version: number;
   createdByUserId: string;
@@ -708,9 +725,9 @@ export class ProjectManagementService {
         const defaultBoard = (boards && boards.length > 0)
           ? (boards.find(b => b.isDefault) || boards[0])
           : null;
-        const bName = defaultBoard?.name || (this.currentProject() as any)?.boardName || 'Bảng Scrum';
-        const tabTitle = bName.replace(/^Bảng\s+/i, '').trim() || (this.currentProject() as any)?.workflowName || 'Scrum';
-        const bType = defaultBoard?.type || (this.currentProject() as any)?.managementType || 'Scrum';
+        const bName = defaultBoard?.name || this.currentProject().boardName || 'Bảng Scrum';
+        const tabTitle = bName.replace(/^Bảng\s+/i, '').trim() || this.currentProject().workflowName || 'Scrum';
+        const bType = defaultBoard?.type || this.currentProject().managementType || 'Scrum';
 
         // Lấy tên workflow đã lưu từ localStorage / sessionStorage (nếu có)
         const savedWorkflowName = (typeof localStorage !== 'undefined' ? (localStorage.getItem(`projectmgmt.workflow-name.${projectId}`) || localStorage.getItem(`projectmgmt.workflow-name.${projectId.toLowerCase()}`)) : null)
@@ -732,7 +749,7 @@ export class ProjectManagementService {
           boardName: finalBoardName,
           boardTabTitle: finalTabTitle,
           workflowName: finalTabTitle,
-          workflowTemplateId: savedWorkflowTemplate || (p as any)?.workflowTemplateId,
+          workflowTemplateId: savedWorkflowTemplate || p.workflowTemplateId,
           members: resolvedMembers
         }));
       },
@@ -1381,37 +1398,37 @@ export class ProjectManagementService {
     return this.http.get<SpecTreeNode[]>(`${this.baseUrl}/projects/${projectId}/documents/tree`);
   }
 
-  createFolder(projectId: string, name: string, parentId?: string | null): Observable<any> {
-    return this.http.post(`${this.baseUrl}/projects/${projectId}/documents/folders`, { name, parentId });
+  createFolder(projectId: string, name: string, parentId?: string | null): Observable<CreatedSpecItem> {
+    return this.http.post<CreatedSpecItem>(`${this.baseUrl}/projects/${projectId}/documents/folders`, { name, parentId });
   }
 
-  createTextFile(projectId: string, name: string, content = '', parentId?: string | null): Observable<any> {
-    return this.http.post(`${this.baseUrl}/projects/${projectId}/documents/files/text`, { name, content, parentId });
+  createTextFile(projectId: string, name: string, content = '', parentId?: string | null): Observable<CreatedSpecItem> {
+    return this.http.post<CreatedSpecItem>(`${this.baseUrl}/projects/${projectId}/documents/files/text`, { name, content, parentId });
   }
 
-  uploadSpecFile(projectId: string, file: File, parentId?: string | null): Observable<any> {
+  uploadSpecFile(projectId: string, file: File, parentId?: string | null): Observable<CreatedSpecItem> {
     const formData = new FormData();
     formData.append('file', file);
     if (parentId) {
       formData.append('parentId', parentId);
     }
-    return this.http.post(`${this.baseUrl}/projects/${projectId}/documents/files/upload`, formData);
+    return this.http.post<CreatedSpecItem>(`${this.baseUrl}/projects/${projectId}/documents/files/upload`, formData);
   }
 
   getFileContent(documentId: string): Observable<SpecFileContent> {
     return this.http.get<SpecFileContent>(`${this.baseUrl}/documents/${documentId}/content`);
   }
 
-  updateTextFileContent(documentId: string, content: string): Observable<any> {
-    return this.http.put(`${this.baseUrl}/documents/${documentId}/content`, { content });
+  updateTextFileContent(documentId: string, content: string): Observable<{ id: string; name: string; version: number; fileSize: number; updatedAt: string }> {
+    return this.http.put<{ id: string; name: string; version: number; fileSize: number; updatedAt: string }>(`${this.baseUrl}/documents/${documentId}/content`, { content });
   }
 
-  renameSpecItem(documentId: string, newName: string): Observable<any> {
-    return this.http.put(`${this.baseUrl}/documents/${documentId}/rename`, { newName });
+  renameSpecItem(documentId: string, newName: string): Observable<unknown> {
+    return this.http.put<unknown>(`${this.baseUrl}/documents/${documentId}/rename`, { newName });
   }
 
-  deleteSpecItem(documentId: string): Observable<any> {
-    return this.http.delete(`${this.baseUrl}/documents/${documentId}`);
+  deleteSpecItem(documentId: string): Observable<unknown> {
+    return this.http.delete<unknown>(`${this.baseUrl}/documents/${documentId}`);
   }
 
   private getAuthToken(): string {
@@ -1424,7 +1441,9 @@ export class ProjectManagementService {
           const parsed = JSON.parse(item);
           if (parsed?.accessToken) return parsed.accessToken;
         }
-      } catch { }
+      } catch {
+        // Storage may be unavailable or contain an expired, malformed session.
+      }
     }
     return '';
   }
@@ -1439,11 +1458,11 @@ export class ProjectManagementService {
     return `${this.baseUrl}/documents/${documentId}/raw${token ? `?access_token=${encodeURIComponent(token)}` : ''}`;
   }
 
-  moveDocument(documentId: string, newParentId: string | null): Observable<any> {
-    return this.http.put(`${this.baseUrl}/documents/${documentId}/move`, { newParentId });
+  moveDocument(documentId: string, newParentId: string | null): Observable<unknown> {
+    return this.http.put<unknown>(`${this.baseUrl}/documents/${documentId}/move`, { newParentId });
   }
 
-  uploadMultipleSpecFiles(projectId: string, files: { file: File; relativePath?: string }[], parentId?: string | null): Observable<any> {
+  uploadMultipleSpecFiles(projectId: string, files: { file: File; relativePath?: string }[], parentId?: string | null): Observable<{ success: boolean; uploadedCount: number; items: CreatedSpecItem[] }> {
     const formData = new FormData();
     for (const item of files) {
       formData.append('files', item.file);
@@ -1452,7 +1471,7 @@ export class ProjectManagementService {
     if (parentId) {
       formData.append('parentId', parentId);
     }
-    return this.http.post(`${this.baseUrl}/projects/${projectId}/documents/files/upload-multiple`, formData);
+    return this.http.post<{ success: boolean; uploadedCount: number; items: CreatedSpecItem[] }>(`${this.baseUrl}/projects/${projectId}/documents/files/upload-multiple`, formData);
   }
 
   addDocumentComment(documentId: string, content: string, selectedText?: string): Observable<SpecDocumentComment> {
