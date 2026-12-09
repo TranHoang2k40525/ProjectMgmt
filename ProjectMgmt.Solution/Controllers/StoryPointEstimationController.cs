@@ -45,4 +45,28 @@ public sealed class StoryPointEstimationController(
 
         return Ok(await estimationService.EstimateAsync(projectId, tasks, ct));
     }
+
+    /// <summary>
+    /// Chạy thuật toán trên bộ lịch sử tự nhập (không đọc DB) để đối chiếu với bài giải tay.
+    /// </summary>
+    [HttpPost("sandbox")]
+    public async Task<IActionResult> Sandbox(Guid projectId, [FromBody] StoryPointSandboxRequest request, [FromServices] Planning.Application.Estimation.IHybridStoryPointEstimator estimator)
+    {
+        if (!await access.AllowsAsync(projectId)) return Denied();
+        if (request.Tasks is not { Count: > 0 } || request.Tasks.Count > MaxTasksPerRequest
+            || request.History is null || request.History.Count > MaxSandboxHistory
+            || request.Options is { K: < 1 } or { MinHistoryForKnn: < 0 } or { MinHistoryForLightGbm: < 0 })
+        {
+            return BadRequest(new { code = "INVALID_ESTIMATION_INPUT", message = $"Cần 1–{MaxTasksPerRequest} task, tối đa {MaxSandboxHistory} task lịch sử, K ≥ 1." });
+        }
+
+        return Ok(estimator.EstimateBatch(request.Tasks, request.History, request.Options));
+    }
+
+    private const int MaxSandboxHistory = 500;
 }
+
+public sealed record StoryPointSandboxRequest(
+    List<StoryPointHistoryItem> History,
+    List<StoryPointQuery> Tasks,
+    StoryPointEstimationOptions? Options);

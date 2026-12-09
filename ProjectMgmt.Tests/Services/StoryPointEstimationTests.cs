@@ -43,6 +43,18 @@ public class StoryPointEstimationTests
     }
 
     [Fact]
+    public void SandboxSampleInDocsReproducesHandCalculation()
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "story-point-sandbox-giai-tay.json");
+        var request = System.Text.Json.JsonSerializer.Deserialize<ProjectMgmt.Solution.Controllers.StoryPointSandboxRequest>(
+            File.ReadAllText(path), new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!;
+
+        var result = Assert.Single(_estimator.EstimateBatch(request.Tasks, request.History, request.Options));
+
+        Assert.Equal((StoryPointMethods.WeightedKnn, 5, 4.0457), (result.Method, result.StoryPoints, Math.Round(result.RawValue, 4)));
+    }
+
+    [Fact]
     public void TfIdfIdfValuesMatchHandCalculation()
     {
         var index = new TfIdfIndex(HandHistory.Select(h => h.Title));
