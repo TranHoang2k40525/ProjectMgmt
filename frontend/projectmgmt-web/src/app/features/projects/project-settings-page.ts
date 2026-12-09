@@ -11,7 +11,6 @@ import {
   ProjectManagementService,
   ProjectPriority,
   PriorityTemplate,
-  PriorityTemplateItem,
   UpdateProjectRequest,
   UserDisplayInfo
 } from '../../core/services/project-management.service';
