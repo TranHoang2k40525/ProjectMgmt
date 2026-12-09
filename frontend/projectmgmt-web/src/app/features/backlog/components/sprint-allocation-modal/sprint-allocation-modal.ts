@@ -276,7 +276,7 @@ export class SprintAllocationModalComponent implements OnInit {
     }
   }
 
-  getMemberCandidates(row: TaskAssignmentAuditDto): AllocationMemberSnapshotDto[] {
+  getMemberCandidates(): AllocationMemberSnapshotDto[] {
     const members = this.solveResult()?.inputMembers ?? [];
     if (members.length > 0) return members;
     return this.previewMembers();
