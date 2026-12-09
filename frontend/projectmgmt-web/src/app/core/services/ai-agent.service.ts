@@ -299,6 +299,7 @@ export interface AiSprintProposalDto {
   oldestLoadedTurnIndex?: number | null;
   /** Có khi AI không trả kết quả dùng được: bản nháp dựng sẵn (phân tích) hoặc đề xuất cũ giữ nguyên (làm lại). */
   fallbackReason?: string | null;
+  warnings?: string[];
 }
 
 export interface AiConversationMessagesPageDto {
