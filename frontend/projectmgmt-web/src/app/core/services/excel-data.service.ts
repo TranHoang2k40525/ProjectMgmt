@@ -162,7 +162,7 @@ export class ExcelDataService {
     projectStatuses?: ProjectStatus[]
   ): { itemCount: number; filename: string } {
     const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-    const safeKey = (task.issueKey || 'TASK').replace(/[^\w\-]/g, '');
+    const safeKey = (task.issueKey || 'TASK').replace(/[^\w-]/g, '');
     return this.exportWithOptions(allItems, this.projectService?.sprints() ?? [], {
       scope: 'task_detail',
       title: `HỒ SƠ CHI TIẾT CÔNG VIỆC ${task.issueKey || ''}`.trim(),
@@ -1794,7 +1794,7 @@ ${sheets
       statusColor: '#64748B',
       isDone: false,
       issueType: task.type || 'Story',
-      priority: (task.priority as any) || 'Medium',
+      priority: task.priority || 'Medium',
       storyPoints: task.storyPoints || 0,
       estimatedHours: task.estimatedHours || 0,
       remainingHours: task.remainingHours || task.estimatedHours || 0,
@@ -1831,7 +1831,7 @@ ${sheets
       isDone: false,
       issueType: 'Sub-task',
       subtaskRole: sub.role,
-      priority: (sub.priority as any) || (parent.priority as any) || 'Medium',
+      priority: sub.priority || parent.priority || 'Medium',
       storyPoints: sub.storyPoints ?? 1,
       estimatedHours: sub.estimatedHours ?? 4,
       assigneeName: sub.assigneeName || parent.assigneeName || 'Chưa gán',
@@ -1898,7 +1898,7 @@ ${sheets
   }
 
   private sanitizeFilenameToken(raw: string): string {
-    const clean = (raw || 'ProjectMgmt').replace(/[^\w\-]+/g, '_').replace(/^_+|_+$/g, '');
+    const clean = (raw || 'ProjectMgmt').replace(/[^\w-]+/g, '_').replace(/^_+|_+$/g, '');
     return clean || 'ProjectMgmt';
   }
 
@@ -1928,8 +1928,10 @@ ${sheets
 
   private escapeXml(str: string): string {
     if (!str) return '';
-    return String(str)
-      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
+    return Array.from(String(str), char => {
+      const code = char.codePointAt(0)!;
+      return code < 32 && code !== 9 && code !== 10 && code !== 13 ? '' : char;
+    }).join('')
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
