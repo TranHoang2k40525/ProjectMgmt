@@ -789,7 +789,7 @@ export class WorkflowSettingsPage implements OnInit {
     // 1. Kiểm tra template ID đã lưu hoặc từ project
     const currentProj = this.projectService.currentProject();
     const storageKey = `projectmgmt.workflow-template.${this.projectId}`;
-    const savedTid = (currentProj as any)?.workflowTemplateId
+    const savedTid = currentProj?.workflowTemplateId
       || (typeof localStorage !== 'undefined' && this.projectId ? (localStorage.getItem(storageKey) || localStorage.getItem(`projectmgmt.workflow-template.${this.projectId.toLowerCase()}`)) : null)
       || (typeof sessionStorage !== 'undefined' && this.projectId ? (sessionStorage.getItem(storageKey) || sessionStorage.getItem(`projectmgmt.workflow-template.${this.projectId.toLowerCase()}`)) : null);
 
@@ -811,7 +811,7 @@ export class WorkflowSettingsPage implements OnInit {
     }
 
     // 2. Nhận diện theo tên boardName hoặc workflowName của dự án
-    const currentWName = ((currentProj as any)?.workflowName || (currentProj as any)?.boardTabTitle || (currentProj as any)?.boardName || '')
+    const currentWName = (currentProj?.workflowName || currentProj?.boardTabTitle || currentProj?.boardName || '')
       .replace(/^Bảng\s+/i, '').trim().toLowerCase();
     if (currentWName) {
       const foundByName = list.find(t => (t.name || '').replace(/^Bảng\s+/i, '').trim().toLowerCase() === currentWName);
@@ -830,7 +830,7 @@ export class WorkflowSettingsPage implements OnInit {
       let maxScore = -1;
 
       for (const tpl of list) {
-        const tplSteps: string[] = (tpl.statuses || []).map((s: any) => String(s.name || s.Name || '').trim().toLowerCase());
+        const tplSteps: string[] = (tpl.statuses || []).map(s => String(s.name || ('Name' in s ? s.Name : '') || '').trim().toLowerCase());
         if (tplSteps.length === 0) continue;
 
         const matched = tplSteps.filter((step: string) => currentNames.includes(step)).length;
@@ -872,7 +872,7 @@ export class WorkflowSettingsPage implements OnInit {
 
     // 4. Nhận diện theo ManagementType / BoardType của dự án
     const proj = this.projectService.currentProject();
-    const mType = (proj as any)?.managementType || (proj as any)?.type;
+    const mType = proj?.managementType || proj?.type;
     if (mType) {
       const matchedByType = list.find(t => (t.managementType || '').toLowerCase() === mType.toLowerCase());
       if (matchedByType) {
@@ -930,11 +930,11 @@ export class WorkflowSettingsPage implements OnInit {
     const cachedProj = this.projectService.currentProject?.();
     if (cachedProj && cachedProj.id === this.projectId) {
       this.project.set(cachedProj);
-      if ((cachedProj as any)?.workflowTemplateId) {
-        this.selectedTemplateId.set((cachedProj as any).workflowTemplateId);
-        this.selectedTemplate = (cachedProj as any).workflowTemplateId;
+      if (cachedProj?.workflowTemplateId) {
+        this.selectedTemplateId.set(cachedProj.workflowTemplateId);
+        this.selectedTemplate = cachedProj.workflowTemplateId;
       } else if (!savedTid) {
-        const wName = ((cachedProj as any)?.workflowName || (cachedProj as any)?.boardTabTitle || (cachedProj as any)?.boardName || '').toLowerCase();
+        const wName = (cachedProj?.workflowName || cachedProj?.boardTabTitle || cachedProj?.boardName || '').toLowerCase();
         if (wName.includes('kanban')) {
           this.selectedTemplateId.set('preset-kanban-simple');
           this.selectedTemplate = 'preset-kanban-simple';
