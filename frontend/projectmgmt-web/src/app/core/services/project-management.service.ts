@@ -346,6 +346,30 @@ export interface TaskComment {
   createdAt: string;
 }
 
+export interface WorkItemCommentEvent {
+  issueId?: string;
+  IssueId?: string;
+  projectId?: string;
+  comment?: Partial<TaskComment> & {
+    Id?: string;
+    AuthorName?: string;
+    AuthorAvatar?: string;
+    Content?: string;
+    CreatedAt?: string;
+  };
+  workItem?: WorkItem & { Comments?: TaskComment[] };
+}
+
+export function normalizeTaskComment(comment: NonNullable<WorkItemCommentEvent['comment']>): TaskComment {
+  return {
+    id: comment.id ?? comment.Id ?? '',
+    authorName: comment.authorName ?? comment.AuthorName ?? 'Thành viên',
+    authorAvatar: comment.authorAvatar ?? comment.AuthorAvatar,
+    content: comment.content ?? comment.Content ?? '',
+    createdAt: comment.createdAt ?? comment.CreatedAt ?? new Date().toISOString()
+  };
+}
+
 export interface TaskActivity {
   id: string;
   actorName: string;
@@ -578,9 +602,9 @@ export class ProjectManagementService {
   }
 
   private initRealtimeSubscriptions(): void {
-    this.realtime?.on<{ issueId: string; projectId: string; comment: any; workItem: WorkItem }>('WorkItemCommentAdded', payload => {
+    this.realtime?.on<WorkItemCommentEvent>('WorkItemCommentAdded', payload => {
       if (!payload) return;
-      const targetId = String(payload.issueId || (payload as any).IssueId || payload.workItem?.id || '').toLowerCase();
+      const targetId = String(payload.issueId || payload.IssueId || payload.workItem?.id || '').toLowerCase();
       if (!targetId) return;
 
       this.workItems.update(items => items.map(item => {
@@ -589,7 +613,7 @@ export class ProjectManagementService {
           const currentComments = item.comments ? [...item.comments] : [];
           const cId = String(payload.comment?.id ?? payload.comment?.Id ?? '');
           if (payload.comment && !currentComments.some(c => String(c.id).toLowerCase() === cId.toLowerCase())) {
-            currentComments.push(payload.comment);
+            currentComments.push(normalizeTaskComment(payload.comment));
           }
           return { ...item, comments: currentComments };
         }
@@ -604,7 +628,7 @@ export class ProjectManagementService {
           const currentComments = active.comments ? [...active.comments] : [];
           const cId = String(payload.comment?.id ?? payload.comment?.Id ?? '');
           if (payload.comment && !currentComments.some(c => String(c.id).toLowerCase() === cId.toLowerCase())) {
-            currentComments.push(payload.comment);
+            currentComments.push(normalizeTaskComment(payload.comment));
           }
           this.activeDrawerTask.set({ ...active, comments: currentComments });
         }
