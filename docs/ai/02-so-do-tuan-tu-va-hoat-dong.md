@@ -237,6 +237,8 @@ data: {"type":"proposal","stagingId":"a8f3b2e1-4c5d-6e7f-8a9b-0c1d2e3f4a5b","pay
 data: {"type":"done"}
 ```
 
+- **Bộ đọc SSE An toàn Trên Frontend (`readSseJsonEvents`):** Giao tiếp SSE phía trình duyệt sử dụng parser chuẩn hóa [`sse-events.ts`](file:///c:/Users/hoang/Downloads/ProjectMgmt/frontend/projectmgmt-web/src/app/core/http/sse-events.ts) để lắp ghép chính xác gói tin bị phân mảnh mạng qua mọi loại xuống dòng (`\r\n`, `\r`, `\n`), bỏ qua sự kiện JSON lỗi mà không làm đứt các sự kiện tiếp theo và hiển thị biểu ngữ cảnh báo ràng buộc CP-SAT (`warnings`) ngay trên bảng đề xuất.
+
 ### 4.3. Cơ chế Tự động Làm mới Access Token (JWT Token Auto-Refresh on 401)
 Khi phiên làm việc kéo dài, JWT Access Token có thể hết hạn ngay trong lúc người dùng đang thao tác. Angular Service [`ai-agent.service.ts`](file:///c:/Users/hoang/Downloads/ProjectMgmt/frontend/projectmgmt-web/src/app/core/services/ai-agent.service.ts) được trang bị cơ chế tự phục hồi thông minh:
 1. Khi request SSE nhận HTTP status `401 Unauthorized`, interceptor hoặc hàm streaming bắt lỗi ngay lập tức.
@@ -272,7 +274,7 @@ Hệ thống giải quyết triệt để thông qua bộ phân tách loại chu
 | **AiTokenUsageTracker** | Ghi nhận token, latency và thống kê lịch sử các phiên Trợ Lý AI | [`AiTokenUsageTracker.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Services/Ai/AiTokenUsageTracker.cs) |
 | **MultiProviderAiModelClient** | Router gọi API mô hình ngoài (Gemini, Claude, OpenAI) | [`MultiProviderAiModelClient.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Services/Ai/MultiProviderAiModelClient.cs#L25-L120) |
 | **SpecHubTools** | Công cụ trích xuất đặc tả yêu cầu phục vụ Grounding | [`SpecHubTools.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/McpServers/SpecHubTools.cs#L15-L80) |
-| **ai-agent.service.ts** | Xử lý SSE theo `sessionId`, đẩy Kho Backlog, áp dụng Sprint, **xóa phiên cũ (`deleteSession`)** & 401 refresh | [`ai-agent.service.ts`](file:///c:/Users/hoang/Downloads/ProjectMgmt/frontend/projectmgmt-web/src/app/core/services/ai-agent.service.ts) |
+| **ai-agent.service.ts & sse-events.ts** | Bộ đọc `readSseJsonEvents` chống phân mảnh stream, xử lý SSE theo `sessionId`, đẩy Kho Backlog, áp dụng Sprint, **xóa phiên cũ (`deleteSession`)** & 401 refresh | [`ai-agent.service.ts`](file:///c:/Users/hoang/Downloads/ProjectMgmt/frontend/projectmgmt-web/src/app/core/services/ai-agent.service.ts) |
 | **ai-decompose-modal.ts** | Giao diện **Trợ Lý AI** hội thoại 2 phía, **Thinking mặc định luôn đóng**, nút **Tạo mới**, khôi phục & xóa phiên | [`ai-decompose-modal.ts`](file:///c:/Users/hoang/Downloads/ProjectMgmt/frontend/projectmgmt-web/src/app/features/backlog/components/ai-decompose-modal/ai-decompose-modal.ts) |
 | **ai-quick-action.service.ts** | Store điều phối ngầm các tác vụ nhanh từ menu chuột phải / menu `...` (stream SSE, lưu tạm Redis, xác nhận áp dụng & làm mới dữ liệu) | [`ai-quick-action.service.ts`](file:///c:/Users/hoang/Downloads/ProjectMgmt/frontend/projectmgmt-web/src/app/core/services/ai-quick-action.service.ts) |
 | **ai-quick-action-tray.component.ts** | Khay xác nhận toàn cục hiển thị kế hoạch đang lưu tạm trên Redis kèm nút **Xác nhận áp dụng** / **Hủy bỏ** | [`ai-quick-action-tray.component.ts`](file:///c:/Users/hoang/Downloads/ProjectMgmt/frontend/projectmgmt-web/src/app/shared/components/ai-quick-action-tray/ai-quick-action-tray.component.ts) |
