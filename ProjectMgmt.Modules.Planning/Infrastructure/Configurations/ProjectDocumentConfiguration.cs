@@ -17,6 +17,8 @@ public class ProjectDocumentConfiguration : IEntityTypeConfiguration<ProjectDocu
         builder.HasKey(e => e.Id).HasName("PRIMARY");
 
         builder.Property(e => e.Id).HasColumnType("char(36)").IsRequired();
+        builder.Property(e => e.ProjectId).HasColumnType("char(36)")
+            .HasCharSet("utf8mb4").UseCollation("utf8mb4_0900_ai_ci");
         builder.Property(e => e.ParentId).HasColumnType("char(36)");
         builder.Property(e => e.Name).HasColumnType("varchar(255)").HasDefaultValue("");
         builder.Property(e => e.RelativePath).HasColumnType("varchar(1000)").HasDefaultValue("");
