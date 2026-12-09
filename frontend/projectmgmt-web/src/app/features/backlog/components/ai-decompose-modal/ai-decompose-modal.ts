@@ -20,6 +20,7 @@ import { Router } from '@angular/router';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import {
   AiAgentService,
+  AiSessionSummary,
   AiConversationTurnDto,
   AiExcelExportSpecDto,
   AiSprintProposalDto,
@@ -39,6 +40,7 @@ import {
 import { ToastService } from '../../../../core/services/toast.service';
 import { ExcelDataService } from '../../../../core/services/excel-data.service';
 import { firstValueFrom } from 'rxjs';
+import { apiErrorMessage } from '../../../../core/http/api-error-message';
 
 export interface EpicOption {
   id: string;
@@ -281,7 +283,7 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
 
   // Session History State (Image & Summary requirement)
   readonly isSessionHistoryOpen = signal<boolean>(false);
-  readonly projectSessions = signal<any[]>([]);
+  readonly projectSessions = signal<AiSessionSummary[]>([]);
   readonly sessionsLoading = signal<boolean>(false);
 
   // Detail Drawer state (Reference Image 5 & Subtask Details)
@@ -627,7 +629,7 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
         continue;
       }
 
-      const bulletMatch = trimmed.match(/^[\*\-•]\s+(.+)$/);
+      const bulletMatch = trimmed.match(/^[*\-•]\s+(.+)$/);
       if (bulletMatch) {
         htmlParts.push(
           `<div class="ai-md-bullet"><span class="ai-md-dot">•</span><span>${applyInline(escapeHtml(bulletMatch[1]))}</span></div>`
@@ -635,7 +637,7 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
         continue;
       }
 
-      const numMatch = trimmed.match(/^(\d+)[\.\)]\s+(.+)$/);
+      const numMatch = trimmed.match(/^(\d+)[.)]\s+(.+)$/);
       if (numMatch) {
         htmlParts.push(
           `<div class="ai-md-bullet"><strong class="ai-md-num">${escapeHtml(numMatch[1])}.</strong><span>${applyInline(escapeHtml(numMatch[2]))}</span></div>`
@@ -875,10 +877,10 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
 
   private extractDocTitle(citation?: string): string {
     if (!citation) return 'Tài liệu đặc tả';
-    let clean = citation.trim().replace(/^[\s\[\]()"'«»]+|[\s\[\]()"'«»]+$/g, '');
+    let clean = citation.trim().replace(/^[\s[\]()"'«»]+|[\s[\]()"'«»]+$/g, '');
 
     // 1. Nếu có phần mở rộng tệp (.md, .txt, .docx, .xlsx, .pdf, .doc, .json, .yml, .yaml, .csv)
-    const fileMatch = clean.match(/([\p{L}\w\.\-_ ]+\.(?:md|txt|docx|xlsx|pdf|doc|json|yml|yaml|csv))/iu);
+    const fileMatch = clean.match(/([\p{L}\w.\-_ ]+\.(?:md|txt|docx|xlsx|pdf|doc|json|yml|yaml|csv))/iu);
     if (fileMatch) {
       return fileMatch[1].trim();
     }
@@ -905,10 +907,10 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
     if (!citation) return null;
     const clean = citation.trim();
     const cleanEdge = (val: string) =>
-      val.replace(/^[\s\-–—:,;|()\[\]"'«»]+|[\s\-–—:,;|()\[\]"'«»]+$/g, '').trim();
+      val.replace(/^[\s\-–—:,;|()[\]"'«»]+|[\s\-–—:,;|()[\]"'«»]+$/g, '').trim();
 
     // 1. Nếu có tên file với đuôi, section là phần nằm sau tên file đó
-    const fileMatch = clean.match(/[\p{L}\w\.\-_ ]+\.(?:md|txt|docx|xlsx|pdf|doc|json|yml|yaml|csv)/iu);
+    const fileMatch = clean.match(/[\p{L}\w.\-_ ]+\.(?:md|txt|docx|xlsx|pdf|doc|json|yml|yaml|csv)/iu);
     if (fileMatch && fileMatch.index !== undefined) {
       const afterFile = clean.substring(fileMatch.index + fileMatch[0].length).trim();
       const stripped = cleanEdge(afterFile);
@@ -1016,7 +1018,6 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
     );
 
     const out: string[] = [clean];
-    const upper = clean.toUpperCase();
     const lower = clean.toLowerCase();
     if (arabicToRoman[clean] && !out.includes(arabicToRoman[clean])) {
       out.push(arabicToRoman[clean]);
@@ -1933,10 +1934,10 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
           },
           this.abortController.signal
         );
-      } catch (err: any) {
+      } catch (err: unknown) {
         this.stopThinkingTimer();
         this.isThinkingExpanded.set(false);
-        if (err?.name !== 'AbortError') {
+        if (!(err instanceof Error && err.name === 'AbortError')) {
           this.errorMessage.set('Mất kết nối tới máy chủ trong lúc phân tích. Vui lòng thử lại.');
         }
         this.finishRun();
@@ -2443,7 +2444,7 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
       }
 
       const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-      const safeKey = (this.projectKey || 'ProjectMgmt').replace(/[^\w\-]/g, '');
+      const safeKey = (this.projectKey || 'ProjectMgmt').replace(/[^\w-]/g, '');
       const effectiveSpec: AiExcelExportSpecDto = spec ?? {
         scope: 'project_all',
         title: `BÁO CÁO TỔNG HỢP DỰ ÁN - ${(this.projectName || safeKey).toUpperCase()}`,
@@ -2494,8 +2495,8 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
       this.saveSession();
       this.dataChanged.emit();
       this.toastService.show(`Đã đẩy ${committedCount} hạng mục vào kho Backlog.`, 'success');
-    } catch (err: any) {
-      const msg = err?.error?.message || 'Không thể đẩy đề xuất vào kho Backlog.';
+    } catch (err: unknown) {
+      const msg = apiErrorMessage(err, 'Không thể đẩy đề xuất vào kho Backlog.');
       this.errorMessage.set(msg);
       this.appendAssistantNote(`Chưa thể lưu vào kho Backlog: ${msg}`);
     } finally {
@@ -2620,8 +2621,8 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
       } else {
         this.toastService.show('Đã hủy bỏ thao tác gỡ / xóa công việc.', 'info');
       }
-    } catch (err: any) {
-      const msg = err?.error?.message || 'Không thể thực hiện xác nhận gỡ / xóa công việc.';
+    } catch (err: unknown) {
+      const msg = apiErrorMessage(err, 'Không thể thực hiện xác nhận gỡ / xóa công việc.');
       this.errorMessage.set(msg);
       this.toastService.show(msg, 'error');
     } finally {
@@ -2826,7 +2827,7 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
     });
   }
 
-  restoreSessionFromHistory(session: any): void {
+  restoreSessionFromHistory(session: AiSessionSummary): void {
     this.isSessionHistoryOpen.set(false);
     const titleLabel = session.title || session.sprintGoal || 'Phiên làm việc';
     this.toastService.info('Phiên làm việc', `Đang khôi phục phiên "${titleLabel}"...`);
@@ -2884,7 +2885,7 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
     });
   }
 
-  deleteSessionFromHistory(session: any, event: Event): void {
+  deleteSessionFromHistory(session: AiSessionSummary, event: Event): void {
     event.stopPropagation();
     if (!this.projectId || !session?.sessionId) return;
     this.aiService.deleteSession(session.sessionId, this.projectId).subscribe({
@@ -3131,8 +3132,8 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
         sprintName: res.sprintName,
         createdCount: res.createdIssueCount,
       });
-    } catch (err: any) {
-      const msg = err?.error?.message || 'Không thể áp dụng đề xuất vào Sprint tiếp theo.';
+    } catch (err: unknown) {
+      const msg = apiErrorMessage(err, 'Không thể áp dụng đề xuất vào Sprint tiếp theo.');
       this.errorMessage.set(msg);
     } finally {
       this.isApplying.set(false);
