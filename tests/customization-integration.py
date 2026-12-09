@@ -82,18 +82,25 @@ workspace = request("GET", url+"/workspace", token=token)
 initial = next(s for s in workspace["statuses"] if s["isInitial"])
 issue = request("POST", url+"/issues", {"title": "Custom risk", "issueType": type_body["name"], "statusName": initial["name"]}, token)
 assert request("GET", "/api/issues/"+issue["id"], token=token)["issueType"] == type_body["name"]
-original = {s["id"] for s in workspace["statuses"]}
-transitions_before = request("GET", url+"/workflow/transitions", token=token)
+request("GET", url+"/workflow/transitions", token=token)
 request("POST", url+"/workflow/template", {"templateId": "agile-qa"}, outsider, 403)
 request("POST", url+"/workflow/template", {"templateId": "missing"}, token, 400)
 statuses = request("POST", url+"/workflow/template", {"templateId": "agile-qa"}, token)
-assert original.issubset({s["id"] for s in statuses})
+assert [s["name"] for s in sorted(statuses, key=lambda s: s["orderIndex"])] == [
+    "To Do", "In Progress", "Code Review", "QA Testing", "Done"
+]
 assert len([s for s in statuses if s["isInitial"]]) == 1
 qa = next(s for s in statuses if s["name"] == "QA Testing")
 saved = request("GET", url+"/statuses", token=token)
 assert any(s["id"] == qa["id"] for s in saved)
 transitions = request("GET", url+"/workflow/transitions", token=token)
-assert all(any(t["id"] == old["id"] and t["requiredPermissionCode"] == old["requiredPermissionCode"] for t in transitions) for old in transitions_before)
+ordered = sorted(statuses, key=lambda s: s["orderIndex"])
+expected_edges = {
+    edge for left, right in zip(ordered, ordered[1:])
+    for edge in [(left["id"], right["id"]), (right["id"], left["id"])]
+}
+assert {(t["fromStatusId"], t["toStatusId"]) for t in transitions} == expected_edges
+assert all(t["requiredPermissionCode"] == "issue.transition" for t in transitions)
 assert any(t["toStatusId"] == qa["id"] for t in transitions)
 boards = request("GET", url+"/boards", token=token)
 for board in boards:
@@ -102,14 +109,16 @@ for board in boards:
 again = request("POST", url+"/workflow/template", {"templateId": "agile-qa"}, token)
 assert {s["id"] for s in again} == {s["id"] for s in statuses}
 assert len(request("GET", url+"/workflow/transitions", token=token)) == len(transitions)
-assert request("GET", "/api/issues/"+issue["id"], token=token)["statusId"] == initial["id"]
-# Exercise all published templates, including idempotence and custom-status preservation.
+assert request("GET", "/api/issues/"+issue["id"], token=token)["statusId"] == next(s["id"] for s in statuses if s["isInitial"])
+# Applying a template replaces unused statuses and remaps issues to its initial status.
 for template in ["scrum-std", "kanban-simple", "enterprise"]:
     request("POST", url+"/workflow/template", {"templateId": template}, token)
     current = request("GET", url+"/statuses", token=token)
     reapplied = request("POST", url+"/workflow/template", {"templateId": template}, token)
     assert {s["id"] for s in current} == {s["id"] for s in reapplied}
     assert len([s for s in reapplied if s["isInitial"]]) == 1
+    saved_issue = request("GET", "/api/issues/"+issue["id"], token=token)
+    assert saved_issue["statusId"] in {s["id"] for s in reapplied}
 # A project member with read-only permissions still cannot customize the project.
 request("POST", url+"/members/invite", {"email": os.environ["WORKSPACE_OTHER_EMAIL"], "roleName": "Viewer"}, token, 201)
 request("GET", url+"/issue-types", token=outsider)
