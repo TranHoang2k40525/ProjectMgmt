@@ -7,7 +7,6 @@ import { WorkspaceDataSource } from '../../data/workspace-data-source';
 import { ToastService } from '../../../../core/services/toast.service';
 import { ConfirmDialogService } from '../../../../core/services/confirm-dialog.service';
 import { workspaceErrorMessage } from '../../workspace-error';
-import { UI } from '../../components/ui-classes';
 
 @Component({
   selector: 'app-org-general-settings',
