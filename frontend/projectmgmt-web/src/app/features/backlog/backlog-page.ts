@@ -470,7 +470,7 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
       const names = priorities.map(p => p.name);
       const idx = names.findIndex(n => n.toLowerCase() === (currentPriority || '').toLowerCase());
       const nextIdx = (idx + 1) % names.length;
-      this.projectService.updateWorkItemPriority(taskId, names[nextIdx] as any);
+      this.projectService.updateWorkItemPriority(taskId, names[nextIdx]);
     } else {
       const map: Record<string, string> = {
         'Low': 'Medium',
@@ -481,7 +481,7 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
         'Lowest': 'Low'
       };
       const nextP = map[currentPriority] || 'Medium';
-      this.projectService.updateWorkItemPriority(taskId, nextP as any);
+      this.projectService.updateWorkItemPriority(taskId, nextP);
     }
   }
 
@@ -1349,7 +1349,7 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
     const projectKey = proj.projectKey || 'ProjectMgmt';
     const projectName = proj.name || projectKey;
     const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-    const safeSprint = (sprint.name || 'Sprint').replace(/[^\w\-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 28) || 'Sprint';
+    const safeSprint = (sprint.name || 'Sprint').replace(/[^\w-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 28) || 'Sprint';
     const filename = `${projectKey}_${safeSprint}_${dateStr}.xlsx`;
     this.excelService.exportWithOptions(this.workItems(), this.sprints(), {
       scope: 'single_sprint',
