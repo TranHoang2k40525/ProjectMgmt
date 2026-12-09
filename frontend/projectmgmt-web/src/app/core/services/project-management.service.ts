@@ -561,7 +561,7 @@ export class ProjectManagementService {
         this.pendingSaves.update(n => n - 1);
         if (this.pendingSaves() === 0 && this.currentProject().id) {
           if (!this.saveError()) this.toast.success('Đã lưu thay đổi');
-          this.loadWorkspace(this.currentProject().id);
+          this.loadWorkspace(this.currentProject().id, true);
         }
       })
     ))).subscribe();
@@ -617,10 +617,10 @@ export class ProjectManagementService {
     this.writes.next({ epoch: this.queueEpoch, request });
   }
 
-  loadWorkspace(projectId = this.currentProject().id): void {
+  loadWorkspace(projectId = this.currentProject().id, preserveSaveError = false): void {
     if (!projectId) return;
     this.workspaceLoading.set(true);
-    this.saveError.set(null);
+    if (!preserveSaveError) this.saveError.set(null);
     forkJoin({
       data: this.http.get<{ workItems: WorkItem[]; sprints: Sprint[]; epics: EpicItem[]; statuses: ProjectStatus[]; myPermissions?: string[] }>(`${this.baseUrl}/projects/${projectId}/workspace`),
       types: this.getIssueTypes(projectId),
