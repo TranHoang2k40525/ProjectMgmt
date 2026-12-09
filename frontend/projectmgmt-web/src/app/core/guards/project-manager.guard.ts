@@ -43,7 +43,7 @@ export const projectManagerGuard: CanActivateFn = route => {
 
   // 1. Kiểm tra quyền chủ tổ chức
   const currentOrg = workspaceContext.currentOrg();
-  if (currentOrg && (currentOrg.ownerId === currentUserId || (currentOrg as any).myRole === 'Owner')) {
+  if (currentOrg && (currentOrg.ownerId === currentUserId || currentOrg.myRole === 'Owner')) {
     return true;
   }
 

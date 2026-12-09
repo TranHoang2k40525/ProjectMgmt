@@ -84,12 +84,19 @@ public sealed class AiSprintProposalDto
     public List<string> AppliedPriorities { get; set; } = [];
     public List<string> AppliedIssueTypes { get; set; } = [];
     public List<string> AppliedLabels { get; set; } = [];
+    public Dictionary<string, double>? AppliedBwmWeights { get; set; }
+    public double? BwmConsistencyRatio { get; set; }
     public List<string> Warnings { get; set; } = [];
     public List<ProposedTaskDto> Tasks { get; set; } = [];
     public int TotalConversationTurns { get; set; }
     public bool HasOlderMessages { get; set; }
     public int? OldestLoadedTurnIndex { get; set; }
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+    /// <summary>
+    /// Khác null khi mô hình AI không trả kết quả dùng được (quá tải, JSON hỏng): đề xuất là bản nháp dựng từ khuôn mẫu
+    /// (khi phân tích) hoặc là đề xuất cũ giữ nguyên (khi làm lại). Giao diện dùng để cảnh báo thay vì báo thành công.
+    /// </summary>
+    public string? FallbackReason { get; set; }
 }
 
 /// <summary>
@@ -120,6 +127,15 @@ public sealed class ProposedTaskDto
     public decimal StoryPoints { get; set; } = 3;
     public decimal EstimatedHours { get; set; } = 8;
     public decimal RemainingHours { get; set; } = 8;
+    public decimal? RawBusinessValue { get; set; }
+    public decimal? RawTimeCriticality { get; set; }
+    public decimal? RawRiskReduction { get; set; }
+    public double? TopsisPriorityScore { get; set; }
+    public int? TopsisRank { get; set; }
+    /// <summary>Tầng ước lượng Story Point đã dùng: LightGBM | WeightedKNN | LlmFallback.</summary>
+    public string? StoryPointMethod { get; set; }
+    /// <summary>Giải thích ngắn cách ra số Story Point (công thức, láng giềng, ngưỡng).</summary>
+    public string? StoryPointReason { get; set; }
     public Guid? AssigneeUserId { get; set; }
     public string? AssigneeName { get; set; }
     public List<string> Tags { get; set; } = [];
@@ -138,6 +154,8 @@ public sealed class ProposedSubTaskDto
     public string Role { get; set; } = "Backend"; // Backend, Frontend, QA, DevOps
     public decimal EstimatedHours { get; set; } = 4;
     public int StoryPoints { get; set; } = 1;
+    public string? StoryPointMethod { get; set; }
+    public string? StoryPointReason { get; set; }
     public string Priority { get; set; } = "Medium";
     public string Status { get; set; } = "To Do";
     public string Description { get; set; } = string.Empty;

@@ -50,18 +50,18 @@ Hệ thống Quản lý Dự án Doanh nghiệp cung cấp giải pháp hoạch 
 ## PHẦN III: YÊU CẦU PHI CHỨC NĂNG VÀ KIẾN TRÚC KỸ THUẬT
 
 ### 3.1. Kiến trúc Giao diện Người dùng (Frontend Architecture)
-- **Framework**: Angular v19+ Standalone Components.
-- **Quản lý Trạng thái**: Angular Signals (`signal`, `computed`, `effect`) đảm bảo không phát sinh re-render thừa.
+- **Framework**: Angular v21 Standalone Components (`mockMissingApis = false`, tự động gỡ Service Worker mock tồn dư khi khởi động).
+- **Quản lý Trạng thái**: Angular Signals (`signal`, `computed`, `effect`) đảm bảo không phát sinh re-render thừa; tích hợp đầy đủ Modal **Trợ Lý AI** đa lượt, Modal **Xếp hạng Ưu tiên BWM + TOPSIS** và Modal **Điều phối Nhân sự OR-Tools CP-SAT**.
 - **Biểu tượng**: 100% sử dụng Google Material Symbols Outlined. Tuyệt đối không dùng raw keyboard emojis.
 - **Responsive**: Hỗ trợ hiển thị mượt mà trên Desktop, Laptop chia đôi màn hình (half-screen split), và Tablet.
 
 ### 3.2. Kiến trúc Dịch vụ Nền tảng (Backend Architecture)
-- **Nền tảng**: .NET 10 Web API, kiến trúc Modular Monolith phân tầng (Domain, Application, Infrastructure).
-- **Cơ sở Dữ liệu**: MySQL 8.0 với Entity Framework Core, kết hợp Redis bộ nhớ đệm cho phiên làm việc AI.
-- **Bảo mật**: Xác thực JWT Token, tuân thủ nguyên tắc Zero-Secret-Leakage, không để lộ thông tin nhạy cảm trong log hoặc commit.
+- **Nền tảng**: .NET 10 Web API, kiến trúc Modular Monolith phân tầng (`ProjectMgmt.Solution` gồm 28 API Controllers + chế độ `--mcp-stdio` hợp nhất trên 3 module `IdentityExperience`, `Planning`, `DeliveryIntelligence`).
+- **Cơ sở Dữ liệu**: MySQL 8 với Entity Framework Core (**73 bảng nghiệp vụ + 4 SQL Views + 2 Triggers**, gồm bảng `AiDocumentChunk` cho MySQL Vector RAG, `ProjectBwmConfig`/`IssuePriorityCriteria`, `AiConversationSession` và 5 bảng Workspace đa tổ chức), kết hợp Redis 7 bộ nhớ đệm cho phiên làm việc AI và bộ giải toán học `BwmWeightSolver`, `TopsisTaskRanker`, `Google.OrTools.Sat` (`CpSatSprintAllocationSolver`).
+- **Bảo mật**: Xác thực JWT Token + Refresh Token Rotation, khóa chặt phạm vi 3 chiều `(OrgId, ProjectId, UserId)`, tuân thủ nguyên tắc Zero-Secret-Leakage, không tự động seed tài khoản test vào tổ chức/dự án mới.
 
 ### 3.3. Tiêu chuẩn Kiểm thử và Nghiệm thu (Definition of Done)
-- **Unit Testing**: Bộ kiểm thử xUnit bao phủ tối thiểu 80% logic nghiệp vụ cốt lõi.
-- **Integration Testing**: Xác thực toàn bộ các luồng giao dịch cơ sở dữ liệu và đồng bộ dữ liệu.
-- **E2E Testing**: Kịch bản kiểm thử tự động Playwright chạy ổn định trong chế độ headless.
+- **Backend Unit & Integration Tests (xUnit)**: 61 tệp kiểm thử (`410` ca `[Fact]`/`[Theory]`).
+- **Frontend Unit Tests (Vitest)**: 45 tệp spec (`181` ca kiểm thử).
+- **E2E Browser Testing (Playwright Chromium)**: Bộ `1.202` kịch bản kiểm thử trực tiếp trên giao diện thật đạt **1.192/1.202 (99,2%)** và **0 lỗi HTTP 500** (`docs/test_case_sau_khi_sua.xlsx`).
 

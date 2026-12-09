@@ -178,6 +178,18 @@ export interface SpecTreeNode {
   children: SpecTreeNode[];
 }
 
+export interface CreatedSpecItem {
+  id: string;
+  parentId?: string | null;
+  name: string;
+  relativePath: string;
+  title?: string;
+  isDirectory?: boolean;
+  extension?: string | null;
+  fileSize?: number;
+  createdAt?: string;
+}
+
 export interface XlsxSheet {
   name: string;
   rows: string[][];
@@ -204,7 +216,12 @@ export interface SpecFileContent {
   fileSize: number;
   fileType: 'text' | 'pdf' | 'docx' | 'xlsx';
   content?: string;
-  previewData?: DocxPreview | XlsxPreview | any;
+  previewData?: {
+    fileName?: string;
+    extractedHtml?: string;
+    rawText?: string;
+    sheets?: XlsxSheet[];
+  };
   status: 'Draft' | 'Review' | 'Approved';
   version: number;
   createdByUserId: string;
@@ -215,27 +232,6 @@ export interface SpecFileContent {
   updatedAt?: string;
   comments?: SpecDocumentComment[];
   linkedStories?: SpecStoryLink[];
-}
-
-export interface PlanningPokerVote {
-  id: string;
-  sessionId: string;
-  userId: string;
-  userName?: string;
-  storyPoints: number;
-  votedAt: string;
-}
-
-export interface PlanningPokerSession {
-  id: string;
-  sprintId: string;
-  issueId: string;
-  issueKey?: string;
-  issueTitle?: string;
-  isRevealed: boolean;
-  finalStoryPoints?: number | null;
-  createdAt: string;
-  votes: PlanningPokerVote[];
 }
 
 export interface SprintReviewItem {
@@ -367,6 +363,30 @@ export interface TaskComment {
   createdAt: string;
 }
 
+export interface WorkItemCommentEvent {
+  issueId?: string;
+  IssueId?: string;
+  projectId?: string;
+  comment?: Partial<TaskComment> & {
+    Id?: string;
+    AuthorName?: string;
+    AuthorAvatar?: string;
+    Content?: string;
+    CreatedAt?: string;
+  };
+  workItem?: WorkItem & { Comments?: TaskComment[] };
+}
+
+export function normalizeTaskComment(comment: NonNullable<WorkItemCommentEvent['comment']>): TaskComment {
+  return {
+    id: comment.id ?? comment.Id ?? '',
+    authorName: comment.authorName ?? comment.AuthorName ?? 'Thành viên',
+    authorAvatar: comment.authorAvatar ?? comment.AuthorAvatar,
+    content: comment.content ?? comment.Content ?? '',
+    createdAt: comment.createdAt ?? comment.CreatedAt ?? new Date().toISOString()
+  };
+}
+
 export interface TaskActivity {
   id: string;
   actorName: string;
@@ -419,7 +439,7 @@ export interface WorkItem {
   issueType: string; // Dynamic issue type name
   issueTypeIcon?: string;
   issueTypeColor?: string;
-  priority: 'Low' | 'Medium' | 'High' | 'Urgent';
+  priority: string;
   storyPoints: number;
   estimatedHours?: number | null;
   remainingHours?: number | null;
@@ -582,7 +602,7 @@ export class ProjectManagementService {
         this.pendingSaves.update(n => n - 1);
         if (this.pendingSaves() === 0 && this.currentProject().id) {
           if (!this.saveError()) this.toast.success('Đã lưu thay đổi');
-          this.loadWorkspace(this.currentProject().id);
+          this.loadWorkspace(this.currentProject().id, true);
         }
       })
     ))).subscribe();
@@ -599,9 +619,9 @@ export class ProjectManagementService {
   }
 
   private initRealtimeSubscriptions(): void {
-    this.realtime?.on<{ issueId: string; projectId: string; comment: any; workItem: WorkItem }>('WorkItemCommentAdded', payload => {
+    this.realtime?.on<WorkItemCommentEvent>('WorkItemCommentAdded', payload => {
       if (!payload) return;
-      const targetId = String(payload.issueId || (payload as any).IssueId || payload.workItem?.id || '').toLowerCase();
+      const targetId = String(payload.issueId || payload.IssueId || payload.workItem?.id || '').toLowerCase();
       if (!targetId) return;
 
       this.workItems.update(items => items.map(item => {
@@ -610,7 +630,7 @@ export class ProjectManagementService {
           const currentComments = item.comments ? [...item.comments] : [];
           const cId = String(payload.comment?.id ?? payload.comment?.Id ?? '');
           if (payload.comment && !currentComments.some(c => String(c.id).toLowerCase() === cId.toLowerCase())) {
-            currentComments.push(payload.comment);
+            currentComments.push(normalizeTaskComment(payload.comment));
           }
           return { ...item, comments: currentComments };
         }
@@ -625,7 +645,7 @@ export class ProjectManagementService {
           const currentComments = active.comments ? [...active.comments] : [];
           const cId = String(payload.comment?.id ?? payload.comment?.Id ?? '');
           if (payload.comment && !currentComments.some(c => String(c.id).toLowerCase() === cId.toLowerCase())) {
-            currentComments.push(payload.comment);
+            currentComments.push(normalizeTaskComment(payload.comment));
           }
           this.activeDrawerTask.set({ ...active, comments: currentComments });
         }
@@ -638,10 +658,10 @@ export class ProjectManagementService {
     this.writes.next({ epoch: this.queueEpoch, request });
   }
 
-  loadWorkspace(projectId = this.currentProject().id): void {
+  loadWorkspace(projectId = this.currentProject().id, preserveSaveError = false): void {
     if (!projectId) return;
     this.workspaceLoading.set(true);
-    this.saveError.set(null);
+    if (!preserveSaveError) this.saveError.set(null);
     forkJoin({
       data: this.http.get<{ workItems: WorkItem[]; sprints: Sprint[]; epics: EpicItem[]; statuses: ProjectStatus[]; myPermissions?: string[] }>(`${this.baseUrl}/projects/${projectId}/workspace`),
       types: this.getIssueTypes(projectId),
@@ -705,9 +725,9 @@ export class ProjectManagementService {
         const defaultBoard = (boards && boards.length > 0)
           ? (boards.find(b => b.isDefault) || boards[0])
           : null;
-        const bName = defaultBoard?.name || (this.currentProject() as any)?.boardName || 'Bảng Scrum';
-        const tabTitle = bName.replace(/^Bảng\s+/i, '').trim() || (this.currentProject() as any)?.workflowName || 'Scrum';
-        const bType = defaultBoard?.type || (this.currentProject() as any)?.managementType || 'Scrum';
+        const bName = defaultBoard?.name || this.currentProject().boardName || 'Bảng Scrum';
+        const tabTitle = bName.replace(/^Bảng\s+/i, '').trim() || this.currentProject().workflowName || 'Scrum';
+        const bType = defaultBoard?.type || this.currentProject().managementType || 'Scrum';
 
         // Lấy tên workflow đã lưu từ localStorage / sessionStorage (nếu có)
         const savedWorkflowName = (typeof localStorage !== 'undefined' ? (localStorage.getItem(`projectmgmt.workflow-name.${projectId}`) || localStorage.getItem(`projectmgmt.workflow-name.${projectId.toLowerCase()}`)) : null)
@@ -729,7 +749,7 @@ export class ProjectManagementService {
           boardName: finalBoardName,
           boardTabTitle: finalTabTitle,
           workflowName: finalTabTitle,
-          workflowTemplateId: savedWorkflowTemplate || (p as any)?.workflowTemplateId,
+          workflowTemplateId: savedWorkflowTemplate || p.workflowTemplateId,
           members: resolvedMembers
         }));
       },
@@ -1378,37 +1398,37 @@ export class ProjectManagementService {
     return this.http.get<SpecTreeNode[]>(`${this.baseUrl}/projects/${projectId}/documents/tree`);
   }
 
-  createFolder(projectId: string, name: string, parentId?: string | null): Observable<any> {
-    return this.http.post(`${this.baseUrl}/projects/${projectId}/documents/folders`, { name, parentId });
+  createFolder(projectId: string, name: string, parentId?: string | null): Observable<CreatedSpecItem> {
+    return this.http.post<CreatedSpecItem>(`${this.baseUrl}/projects/${projectId}/documents/folders`, { name, parentId });
   }
 
-  createTextFile(projectId: string, name: string, content = '', parentId?: string | null): Observable<any> {
-    return this.http.post(`${this.baseUrl}/projects/${projectId}/documents/files/text`, { name, content, parentId });
+  createTextFile(projectId: string, name: string, content = '', parentId?: string | null): Observable<CreatedSpecItem> {
+    return this.http.post<CreatedSpecItem>(`${this.baseUrl}/projects/${projectId}/documents/files/text`, { name, content, parentId });
   }
 
-  uploadSpecFile(projectId: string, file: File, parentId?: string | null): Observable<any> {
+  uploadSpecFile(projectId: string, file: File, parentId?: string | null): Observable<CreatedSpecItem> {
     const formData = new FormData();
     formData.append('file', file);
     if (parentId) {
       formData.append('parentId', parentId);
     }
-    return this.http.post(`${this.baseUrl}/projects/${projectId}/documents/files/upload`, formData);
+    return this.http.post<CreatedSpecItem>(`${this.baseUrl}/projects/${projectId}/documents/files/upload`, formData);
   }
 
   getFileContent(documentId: string): Observable<SpecFileContent> {
     return this.http.get<SpecFileContent>(`${this.baseUrl}/documents/${documentId}/content`);
   }
 
-  updateTextFileContent(documentId: string, content: string): Observable<any> {
-    return this.http.put(`${this.baseUrl}/documents/${documentId}/content`, { content });
+  updateTextFileContent(documentId: string, content: string): Observable<{ id: string; name: string; version: number; fileSize: number; updatedAt: string }> {
+    return this.http.put<{ id: string; name: string; version: number; fileSize: number; updatedAt: string }>(`${this.baseUrl}/documents/${documentId}/content`, { content });
   }
 
-  renameSpecItem(documentId: string, newName: string): Observable<any> {
-    return this.http.put(`${this.baseUrl}/documents/${documentId}/rename`, { newName });
+  renameSpecItem(documentId: string, newName: string): Observable<unknown> {
+    return this.http.put<unknown>(`${this.baseUrl}/documents/${documentId}/rename`, { newName });
   }
 
-  deleteSpecItem(documentId: string): Observable<any> {
-    return this.http.delete(`${this.baseUrl}/documents/${documentId}`);
+  deleteSpecItem(documentId: string): Observable<unknown> {
+    return this.http.delete<unknown>(`${this.baseUrl}/documents/${documentId}`);
   }
 
   private getAuthToken(): string {
@@ -1421,7 +1441,9 @@ export class ProjectManagementService {
           const parsed = JSON.parse(item);
           if (parsed?.accessToken) return parsed.accessToken;
         }
-      } catch { }
+      } catch {
+        // Storage may be unavailable or contain an expired, malformed session.
+      }
     }
     return '';
   }
@@ -1436,11 +1458,11 @@ export class ProjectManagementService {
     return `${this.baseUrl}/documents/${documentId}/raw${token ? `?access_token=${encodeURIComponent(token)}` : ''}`;
   }
 
-  moveDocument(documentId: string, newParentId: string | null): Observable<any> {
-    return this.http.put(`${this.baseUrl}/documents/${documentId}/move`, { newParentId });
+  moveDocument(documentId: string, newParentId: string | null): Observable<unknown> {
+    return this.http.put<unknown>(`${this.baseUrl}/documents/${documentId}/move`, { newParentId });
   }
 
-  uploadMultipleSpecFiles(projectId: string, files: { file: File; relativePath?: string }[], parentId?: string | null): Observable<any> {
+  uploadMultipleSpecFiles(projectId: string, files: { file: File; relativePath?: string }[], parentId?: string | null): Observable<{ success: boolean; uploadedCount: number; items: CreatedSpecItem[] }> {
     const formData = new FormData();
     for (const item of files) {
       formData.append('files', item.file);
@@ -1449,7 +1471,7 @@ export class ProjectManagementService {
     if (parentId) {
       formData.append('parentId', parentId);
     }
-    return this.http.post(`${this.baseUrl}/projects/${projectId}/documents/files/upload-multiple`, formData);
+    return this.http.post<{ success: boolean; uploadedCount: number; items: CreatedSpecItem[] }>(`${this.baseUrl}/projects/${projectId}/documents/files/upload-multiple`, formData);
   }
 
   addDocumentComment(documentId: string, content: string, selectedText?: string): Observable<SpecDocumentComment> {
@@ -1469,34 +1491,7 @@ export class ProjectManagementService {
     );
   }
 
-  // --- Scrum Ceremonies: Planning Poker, Review, Retro, Rollover ---
-  createOrGetPokerSession(sprintId: string, issueId: string): Observable<PlanningPokerSession> {
-    return this.http.post<PlanningPokerSession>(`${this.baseUrl}/sprints/${sprintId}/poker/sessions`, { issueId });
-  }
-
-  getPokerSession(sessionId: string): Observable<PlanningPokerSession> {
-    return this.http.get<PlanningPokerSession>(`${this.baseUrl}/poker/sessions/${sessionId}`);
-  }
-
-  submitPokerVote(sessionId: string, points: number): Observable<PlanningPokerVote> {
-    return this.http.post<PlanningPokerVote>(`${this.baseUrl}/poker/sessions/${sessionId}/vote`, { points });
-  }
-
-  revealPokerVotes(sessionId: string): Observable<PlanningPokerSession> {
-    return this.http.post<PlanningPokerSession>(`${this.baseUrl}/poker/sessions/${sessionId}/reveal`, {});
-  }
-
-  finalizePoker(sessionId: string, points: number): Observable<PlanningPokerSession> {
-    return this.http.post<PlanningPokerSession>(`${this.baseUrl}/poker/sessions/${sessionId}/finalize`, { points }).pipe(
-      tap(session => {
-        this.workItems.update(items => items.map(i => i.id === session.issueId ? { ...i, storyPoints: points } : i));
-        if (this.activeDrawerTask()?.id === session.issueId) {
-          this.activeDrawerTask.update(curr => curr ? { ...curr, storyPoints: points } : null);
-        }
-      })
-    );
-  }
-
+  // --- Scrum Ceremonies: Review, Retro, Rollover ---
   getSprintReviewItems(sprintId: string): Observable<SprintReviewItem[]> {
     return this.http.get<SprintReviewItem[]>(`${this.baseUrl}/sprints/${sprintId}/review-items`);
   }
@@ -1566,22 +1561,21 @@ export class ProjectManagementService {
     const isKanban = templateId.toLowerCase().includes('kanban') || resolvedTitle.toLowerCase().includes('kanban');
     const mType = isKanban ? 'Kanban' : 'Scrum';
 
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(`projectmgmt.workflow-template.${projectId}`, templateId);
-      localStorage.setItem(`projectmgmt.workflow-template.${projectId.toLowerCase()}`, templateId);
-      localStorage.setItem(`projectmgmt.workflow-name.${projectId}`, tabTitle);
-      localStorage.setItem(`projectmgmt.workflow-name.${projectId.toLowerCase()}`, tabTitle);
-    }
-    if (typeof sessionStorage !== 'undefined') {
-      sessionStorage.setItem(`projectmgmt.workflow-template.${projectId}`, templateId);
-      sessionStorage.setItem(`projectmgmt.workflow-template.${projectId.toLowerCase()}`, templateId);
-      sessionStorage.setItem(`projectmgmt.workflow-name.${projectId}`, tabTitle);
-      sessionStorage.setItem(`projectmgmt.workflow-name.${projectId.toLowerCase()}`, tabTitle);
-    }
-
     return this.http.post<ProjectStatus[]>(`${this.baseUrl}/projects/${projectId}/workflow/template`, { templateId, templateName: resolvedTitle }).pipe(
       tap(statuses => {
-        this.currentProject.update(p => ({
+        // Cache only a confirmed workflow; blocked storage must not undo API success.
+        for (const kind of ['localStorage', 'sessionStorage'] as const) {
+          try {
+            const storage = typeof window !== 'undefined' ? window[kind] : undefined;
+            for (const id of new Set([projectId, projectId.toLowerCase()])) {
+              storage?.setItem(`projectmgmt.workflow-template.${id}`, templateId);
+              storage?.setItem(`projectmgmt.workflow-name.${id}`, tabTitle);
+            }
+          } catch {
+            // The in-memory project still reflects the persisted server workflow.
+          }
+        }
+        this.currentProject.update(p => p.id === projectId ? ({
           ...p,
           type: mType,
           managementType: mType,
@@ -1589,7 +1583,7 @@ export class ProjectManagementService {
           boardTabTitle: tabTitle,
           workflowName: tabTitle,
           workflowTemplateId: templateId
-        }));
+        }) : p);
 
         this.allProjectsList.update(list => list.map(item => item.id === projectId ? {
           ...item,
@@ -1601,8 +1595,10 @@ export class ProjectManagementService {
           workflowTemplateId: templateId
         } : item));
 
-        this.projectStatuses.set(this.sortStatuses(statuses));
-        this.loadWorkspace(projectId);
+        if (this.currentProject().id === projectId) {
+          this.projectStatuses.set(this.sortStatuses(statuses));
+          this.loadWorkspace(projectId);
+        }
       })
     );
   }

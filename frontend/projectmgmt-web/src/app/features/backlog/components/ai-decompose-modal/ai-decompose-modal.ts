@@ -20,6 +20,7 @@ import { Router } from '@angular/router';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import {
   AiAgentService,
+  AiSessionSummary,
   AiConversationTurnDto,
   AiExcelExportSpecDto,
   AiSprintProposalDto,
@@ -39,6 +40,7 @@ import {
 import { ToastService } from '../../../../core/services/toast.service';
 import { ExcelDataService } from '../../../../core/services/excel-data.service';
 import { firstValueFrom } from 'rxjs';
+import { apiErrorMessage } from '../../../../core/http/api-error-message';
 
 export interface EpicOption {
   id: string;
@@ -281,7 +283,7 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
 
   // Session History State (Image & Summary requirement)
   readonly isSessionHistoryOpen = signal<boolean>(false);
-  readonly projectSessions = signal<any[]>([]);
+  readonly projectSessions = signal<AiSessionSummary[]>([]);
   readonly sessionsLoading = signal<boolean>(false);
 
   // Detail Drawer state (Reference Image 5 & Subtask Details)
@@ -297,6 +299,130 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
   private abortController: AbortController | null = null;
   private thinkingStartTimeMs = 0;
   private thinkingTimerId: ReturnType<typeof setInterval> | null = null;
+
+  // Luồng 3 giai đoạn: soạn yêu cầu → đang phân tích → xem & chỉnh đề xuất
+  readonly phase = computed<'compose' | 'running' | 'result'>(() =>
+    this.isStreaming() ? 'running' : this.proposal() ? 'result' : 'compose'
+  );
+  readonly elapsedSeconds = signal<number>(0);
+  readonly lastRunSeconds = signal<number | null>(null);
+  readonly isSourceDetailOpen = signal<boolean>(false);
+  readonly isRunDetailOpen = signal<boolean>(false);
+  private elapsedTimer: ReturnType<typeof setInterval> | null = null;
+  private lastRequestFile: File | null = null;
+
+  /** Lối tắt ở màn soạn: chạy ngay hoặc điền sẵn khung để người dùng bổ sung. */
+  readonly quickStarts = [
+    { icon: 'menu_book', label: 'Lập Sprint tiếp theo từ tài liệu Spec Hub', run: true, text: '' },
+    {
+      icon: 'groups',
+      label: 'Từ biên bản họp',
+      run: false,
+      text: 'Lập kế hoạch Sprint từ biên bản họp dưới đây (mục tiêu, việc cần làm, người phụ trách):\n\n',
+    },
+    {
+      icon: 'account_tree',
+      label: 'Phân rã một tính năng',
+      run: false,
+      text: 'Phân rã tính năng sau thành Task và Subtask, ước lượng Story Points và giao người phù hợp:\n\nTính năng: ',
+    },
+  ];
+
+  readonly modelOptions = ['Gemini 3.6 Flash', 'Gemini 3.5 Flash', 'Gemini 3 Flash Preview'];
+
+  readonly elapsedLabel = computed(() => this.formatDuration(this.elapsedSeconds()));
+  readonly lastRunLabel = computed(() => {
+    const seconds = this.lastRunSeconds();
+    return seconds === null ? '' : seconds < 60 ? `${seconds} giây` : this.formatDuration(seconds);
+  });
+  readonly composeCharCount = computed(() => this.promptInput().length);
+
+  /** Sprint mà đề xuất sẽ được thêm vào: sprint đích của AI, nếu không có thì backend tạo Sprint tiếp theo. */
+  readonly targetSprintLabel = computed(() => {
+    const targetId = this.proposal()?.targetSprintId;
+    const sprint = targetId ? (this.sprints || []).find((s) => s.id === targetId) : null;
+    return sprint?.name || 'Sprint tiếp theo';
+  });
+
+  readonly subtaskTotal = computed(() =>
+    (this.proposal()?.tasks ?? []).reduce((sum, t) => sum + (t.subtasks?.length ?? 0), 0)
+  );
+
+  /** Yêu cầu gần nhất người dùng gửi, dùng cho dòng "Nguồn" và khi đang phân tích. */
+  readonly lastUserTurn = computed<ChatTurn | null>(() => {
+    const turns = this.chatHistory().filter((t) => t.role === 'user');
+    return turns.length > 0 ? turns[turns.length - 1] : null;
+  });
+  readonly sourceLabel = computed(() => {
+    const turn = this.lastUserTurn();
+    if (!turn) return 'Tài liệu Spec Hub của dự án';
+    if (turn.fileName) return `Tệp ${turn.fileName}${turn.fileSizeLabel ? ` (${turn.fileSizeLabel})` : ''}`;
+    const content = (turn.fullContent || turn.text || '').trim();
+    const firstLine = content.split('\n').find((line) => line.trim())?.trim() ?? '';
+    return firstLine.length > 70 ? `${firstLine.slice(0, 70)}…` : firstLine || 'Yêu cầu của bạn';
+  });
+
+  private formatDuration(totalSeconds: number): string {
+    const minutes = Math.floor(totalSeconds / 60);
+    const seconds = totalSeconds % 60;
+    return `${minutes}:${seconds.toString().padStart(2, '0')}`;
+  }
+
+  private startElapsedTimer(): void {
+    this.stopElapsedTimer();
+    const startedAt = Date.now();
+    this.elapsedSeconds.set(0);
+    this.elapsedTimer = setInterval(() => this.elapsedSeconds.set(Math.floor((Date.now() - startedAt) / 1000)), 1000);
+  }
+
+  private stopElapsedTimer(): void {
+    if (this.elapsedTimer) {
+      clearInterval(this.elapsedTimer);
+      this.elapsedTimer = null;
+    }
+  }
+
+  applyQuickStart(item: { run: boolean; text: string }): void {
+    if (item.run) {
+      this.useProjectSpecContext();
+      return;
+    }
+    this.promptInput.set(item.text + this.promptInput());
+    setTimeout(() => {
+      const el = this.promptTextarea?.nativeElement;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    });
+  }
+
+  /** Khung soạn: Enter xuống dòng (biên bản nhiều dòng), Ctrl/Cmd + Enter để gửi. */
+  onComposeKeydown(event: KeyboardEvent): void {
+    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      this.submitDecompose();
+    }
+  }
+
+  readonly canRetry = computed(() => !!this.errorMessage() && !this.isStreaming() && !this.proposal() && !!this.lastUserTurn());
+
+  /** Kết quả là bản nháp dựng sẵn (AI không phản hồi): bỏ bản nháp và phân tích lại đúng yêu cầu đó. */
+  reanalyzeFromFallback(): void {
+    if (this.isStreaming() || !this.lastUserTurn()) return;
+    this.proposal.set(null);
+    this.selectedTaskIds.set({});
+    this.retryLastRequest();
+  }
+
+  /** Gửi lại đúng yêu cầu vừa lỗi (ví dụ mô hình quá tải), không nhân đôi lượt trong lịch sử. */
+  retryLastRequest(): void {
+    const turn = this.lastUserTurn();
+    if (!turn || this.isStreaming()) return;
+    this.chatHistory.update((list) => list.filter((t) => t.id !== turn.id));
+    this.promptInput.set(turn.fullContent || turn.text || '');
+    if (this.lastRequestFile) this.attachedFile.set(this.lastRequestFile);
+    this.submitDecompose();
+  }
 
   readonly pipelineStepDefinitions = [
     { index: 1, code: 'INGEST_DOCUMENTS', label: 'Tiếp nhận & Guardrail tài liệu', icon: 'shield_lock' },
@@ -397,7 +523,7 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
         walk(nodes || []);
         this.projectSpecDocs.set(docs);
       },
-      error: () => {},
+      error: () => { },
     });
   }
 
@@ -503,7 +629,7 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
         continue;
       }
 
-      const bulletMatch = trimmed.match(/^[\*\-•]\s+(.+)$/);
+      const bulletMatch = trimmed.match(/^[*\-•]\s+(.+)$/);
       if (bulletMatch) {
         htmlParts.push(
           `<div class="ai-md-bullet"><span class="ai-md-dot">•</span><span>${applyInline(escapeHtml(bulletMatch[1]))}</span></div>`
@@ -511,7 +637,7 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
         continue;
       }
 
-      const numMatch = trimmed.match(/^(\d+)[\.\)]\s+(.+)$/);
+      const numMatch = trimmed.match(/^(\d+)[.)]\s+(.+)$/);
       if (numMatch) {
         htmlParts.push(
           `<div class="ai-md-bullet"><strong class="ai-md-num">${escapeHtml(numMatch[1])}.</strong><span>${applyInline(escapeHtml(numMatch[2]))}</span></div>`
@@ -570,15 +696,15 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
       this.activeSpecDocPreview.update((prev) =>
         prev
           ? {
-              ...prev,
-              docId: resolvedDocId ?? prev.docId,
-              title: resolvedTitle,
-              section: section || highlightRes.resolvedLabel || null,
-              resolvedSection: effectiveSection,
-              content: rawContent,
-              highlightedHtml: highlightRes.html,
-              isLoading: false,
-            }
+            ...prev,
+            docId: resolvedDocId ?? prev.docId,
+            title: resolvedTitle,
+            section: section || highlightRes.resolvedLabel || null,
+            resolvedSection: effectiveSection,
+            content: rawContent,
+            highlightedHtml: highlightRes.html,
+            isLoading: false,
+          }
           : null
       );
       this.scrollPreviewToSection(effectiveSection);
@@ -598,10 +724,10 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
           this.activeSpecDocPreview.update((prev) =>
             prev
               ? {
-                  ...prev,
-                  content: 'Không thể nạp nội dung tài liệu này từ máy chủ.',
-                  isLoading: false,
-                }
+                ...prev,
+                content: 'Không thể nạp nội dung tài liệu này từ máy chủ.',
+                isLoading: false,
+              }
               : null
           );
         },
@@ -631,12 +757,12 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
                 this.activeSpecDocPreview.update((prev) =>
                   prev
                     ? {
-                        ...prev,
-                        docId: found.id,
-                        title: found.name,
-                        isLoading: false,
-                        content: `Tài liệu: ${found.name}\n(Trích dẫn từ Spec Hub trong quá trình lập kế hoạch Sprint)`,
-                      }
+                      ...prev,
+                      docId: found.id,
+                      title: found.name,
+                      isLoading: false,
+                      content: `Tài liệu: ${found.name}\n(Trích dẫn từ Spec Hub trong quá trình lập kế hoạch Sprint)`,
+                    }
                     : null
                 );
               },
@@ -658,10 +784,10 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
           this.activeSpecDocPreview.update((prev) =>
             prev
               ? {
-                  ...prev,
-                  isLoading: false,
-                  content: `Tài liệu: ${docTitle}`,
-                }
+                ...prev,
+                isLoading: false,
+                content: `Tài liệu: ${docTitle}`,
+              }
               : null
           );
         },
@@ -751,10 +877,10 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
 
   private extractDocTitle(citation?: string): string {
     if (!citation) return 'Tài liệu đặc tả';
-    let clean = citation.trim().replace(/^[\s\[\]()"'«»]+|[\s\[\]()"'«»]+$/g, '');
+    let clean = citation.trim().replace(/^[\s[\]()"'«»]+|[\s[\]()"'«»]+$/g, '');
 
     // 1. Nếu có phần mở rộng tệp (.md, .txt, .docx, .xlsx, .pdf, .doc, .json, .yml, .yaml, .csv)
-    const fileMatch = clean.match(/([\p{L}\w\.\-_ ]+\.(?:md|txt|docx|xlsx|pdf|doc|json|yml|yaml|csv))/iu);
+    const fileMatch = clean.match(/([\p{L}\w.\-_ ]+\.(?:md|txt|docx|xlsx|pdf|doc|json|yml|yaml|csv))/iu);
     if (fileMatch) {
       return fileMatch[1].trim();
     }
@@ -781,10 +907,10 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
     if (!citation) return null;
     const clean = citation.trim();
     const cleanEdge = (val: string) =>
-      val.replace(/^[\s\-–—:,;|()\[\]"'«»]+|[\s\-–—:,;|()\[\]"'«»]+$/g, '').trim();
+      val.replace(/^[\s\-–—:,;|()[\]"'«»]+|[\s\-–—:,;|()[\]"'«»]+$/g, '').trim();
 
     // 1. Nếu có tên file với đuôi, section là phần nằm sau tên file đó
-    const fileMatch = clean.match(/[\p{L}\w\.\-_ ]+\.(?:md|txt|docx|xlsx|pdf|doc|json|yml|yaml|csv)/iu);
+    const fileMatch = clean.match(/[\p{L}\w.\-_ ]+\.(?:md|txt|docx|xlsx|pdf|doc|json|yml|yaml|csv)/iu);
     if (fileMatch && fileMatch.index !== undefined) {
       const afterFile = clean.substring(fileMatch.index + fileMatch[0].length).trim();
       const stripped = cleanEdge(afterFile);
@@ -892,7 +1018,6 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
     );
 
     const out: string[] = [clean];
-    const upper = clean.toUpperCase();
     const lower = clean.toLowerCase();
     if (arabicToRoman[clean] && !out.includes(arabicToRoman[clean])) {
       out.push(arabicToRoman[clean]);
@@ -1461,6 +1586,9 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
     this.selectedTaskIds.set({});
     this.expandedSubtasks.set({});
     this.isThinkingExpanded.set(false);
+    this.isSourceDetailOpen.set(false);
+    this.lastRunSeconds.set(null);
+    this.lastRequestFile = null;
     if (typeof localStorage !== 'undefined' && this.projectId) {
       localStorage.removeItem(this.getStorageKey());
     }
@@ -1511,7 +1639,19 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
       this.abortController.abort();
       this.abortController = null;
     }
+    this.stopElapsedTimer();
     this.isStreaming.set(false);
+  }
+
+  /** Dừng giữa chừng: trả nội dung đã gửi về khung soạn để sửa và gửi lại. */
+  stopAndEdit(): void {
+    this.cancelStream();
+    const turn = this.lastUserTurn();
+    if (turn && !this.proposal()) {
+      this.chatHistory.update((list) => list.filter((t) => t.id !== turn.id));
+      this.promptInput.set(turn.fullContent || turn.text || '');
+      if (this.lastRequestFile) this.attachedFile.set(this.lastRequestFile);
+    }
   }
 
   onFileSelected(event: Event): void {
@@ -1558,12 +1698,12 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
     }
 
     const pastedText = event.clipboardData?.getData('text/plain');
-    if (pastedText && pastedText.length > 80 && !this.pastedDocumentText()) {
-      event.preventDefault();
-      this.pastedDocumentText.set(pastedText.trim());
-      this.toastService.info('Dán nội dung', 'Đã tiếp nhận văn bản từ clipboard. Bạn có thể bấm "Xem & Sửa" để kiểm tra.');
+      if (pastedText && pastedText.length > 80 && !this.pastedDocumentText()) {
+        event.preventDefault();
+        this.pastedDocumentText.set(pastedText.trim());
+        this.toastService.info('Dán nội dung', 'Đã tiếp nhận văn bản từ clipboard. Bạn có thể bấm "Xem & Sửa" để kiểm tra.');
+      }
     }
-  }
 
   private validateAndAttachFile(file: File): void {
     const allowedExts = ['.docx', '.pdf', '.txt', '.md', '.xlsx', '.json', '.csv'];
@@ -1601,7 +1741,7 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
 
   useProjectSpecContext(): void {
     this.promptInput.set(
-      'Phân tích tài liệu đặc tả trong Spec Hub của dự án Quản lý dự án, lập kế hoạch Sprint tiếp theo kèm Sprint Goal, phân rã Epics, Tasks, Subtasks kỹ thuật và phân bổ cho thành viên theo đúng năng lực.'
+      `Phân tích tài liệu đặc tả trong Spec Hub của dự án ${this.projectName}, lập kế hoạch Sprint tiếp theo kèm Sprint Goal, phân rã Epics, Tasks, Subtasks kỹ thuật và phân bổ cho thành viên theo đúng năng lực.`
     );
     this.submitDecompose();
   }
@@ -1624,182 +1764,185 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
       .filter(([, checked]) => checked)
       .map(([id]) => id);
 
-    // If a proposal already exists and user typed follow-up instructions in chat:
-    // - If specific tasks are checked, regenerate only those selected tasks!
-    // - Otherwise, if no file is attached and proposal exists, regenerate full proposal or run new stream!
-    if (currentProposal && !file && !docText && promptText && checkedIds.length > 0) {
-      await this.regenerateSelectedTasksWithFeedback(promptText);
-      return;
-    }
-
-    const combinedText = [docText, promptText].filter(Boolean).join('\n\n');
-    if (!file && !combinedText) {
-      this.errorMessage.set('Vui lòng nhập yêu cầu, dán nội dung cuộc họp hoặc đính kèm tệp tài liệu (.docx, .pdf, .txt, .md).');
-      return;
-    }
-
-    this.errorMessage.set(null);
-    const nowTime = new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
-
-    this.chatHistory.update((list) => [
-      ...list,
-      {
-        id: `user_${Date.now()}`,
-        role: 'user',
-        text: promptText
-          ? (promptText.length > 1500 ? `${promptText.slice(0, 280).trim()}...` : promptText)
-          : (docText ? `Đã dán nội dung tài liệu (${docText.length} ký tự)` : `Phân tích tệp đính kèm: ${file?.name}`),
-        fullContent: combinedText && combinedText !== promptText ? combinedText : (promptText.length > 1500 ? promptText : undefined),
-        isContentExpanded: false,
-        fileName: file?.name,
-        fileSizeLabel: file ? this.formatFileSize(file.size) : undefined,
-        timestamp: nowTime,
-      },
-    ]);
-
-    this.promptInput.set('');
-    this.pastedDocumentText.set('');
-    this.attachedFile.set(null);
-
-    const rawPreview = (promptText || docText || file?.name || '').replace(/\s+/g, ' ').trim();
-    const shortPreview = rawPreview.length > 48 ? `${rawPreview.slice(0, 48).trim()}...` : rawPreview;
-    const initTarget = file ? file.name : 'Định tuyến Ý định';
-    const initSummary = file
-      ? `Đọc tệp đính kèm "${file.name}"`
-      : (shortPreview ? `Đọc yêu cầu "${shortPreview}"` : 'Đọc nội dung tài liệu đã dán');
-
-    this.isStreaming.set(true);
-    this.currentStepIndex.set(1);
-    this.currentPercent.set(10);
-    this.liveActionVerb.set('Phân tích');
-    this.liveActionTarget.set(initTarget);
-    this.liveActionSummary.set(initSummary);
-    this.currentStepLabel.set(`Phân tích · ${initTarget} — ${initSummary}`);
-    this.currentStepDetail.set(initSummary);
-    this.stepsLog.set([]);
-    this.toolCallsLog.set([]);
-    this.streamedThoughts.set('');
-    // Mặc định Thinking luôn đóng gọn để không che nội dung trao đổi
-    this.isThinkingExpanded.set(false);
-    this.startThinkingTimer();
-
-    this.abortController = new AbortController();
-    this.scrollChatToBottom();
-
-    // Nội dung gõ rất dài (biên bản họp dán thẳng vào ô chat) được coi là tài liệu, câu ngắn được coi là câu lệnh hội thoại
-    const promptIsDocument = promptText.length > 1500;
-    const effectiveDoc = [docText, promptIsDocument ? promptText : ''].filter(Boolean).join('\n\n');
-    const effectivePrompt = promptIsDocument ? '' : promptText;
-
-    try {
-      await this.aiService.streamDecomposeSprint(
-        {
-          projectId: this.projectId,
-          // Chỉ gửi nội dung tài liệu thật người dùng dán vào; không chèn câu mặc định để bộ phân loại ý định đọc đúng câu hỏi
-          text: effectiveDoc || undefined,
-          prompt: effectivePrompt || (effectiveDoc || file ? 'Phân tích tài liệu dự án và lập kế hoạch Sprint tiếp theo.' : undefined),
-          file,
-          model: this.selectedModel(),
-          // Hội thoại có trạng thái: tiếp tục cùng một phiên Redis để Trợ Lý AI nhớ toàn bộ ngữ cảnh trước đó
-          sessionId: this.activeSessionId() || undefined,
-        },
-        {
-          onSessionInit: (init) => {
-            this.activeSessionId.set(init.sessionId);
-          },
-          onStepProgress: (step) => {
-            this.currentStepIndex.set(step.stepIndex);
-            this.currentPercent.set(step.percent);
-            this.currentStepLabel.set(step.labelVi);
-            this.currentStepDetail.set(step.detail ?? '');
-            this.updateLiveActionFromStep(step, shortPreview);
-            this.stepsLog.update((prev) => {
-              const filtered = prev.filter((s) => s.stepIndex !== step.stepIndex);
-              return [...filtered, step].sort((a, b) => a.stepIndex - b.stepIndex);
-            });
-          },
-          onToolCall: (tool) => {
-            this.toolCallsLog.update((prev) => [...prev, tool]);
-            this.updateLiveActionFromTool(tool);
-          },
-          onThoughtDelta: (delta) => {
-            if (!delta) return;
-            // Loại bỏ hoàn toàn các chuỗi JSON payload kỹ thuật khỏi hiển thị luồng suy luận
-            const lower = delta.toLowerCase();
-            if (
-              lower.includes('"storypoints"') ||
-              lower.includes('"tasks"') ||
-              lower.includes('"epictitle"') ||
-              lower.includes('"assigneename"') ||
-              lower.includes('"estimatedhours"') ||
-              lower.includes('"acceptancecriteria"') ||
-              lower.includes('"subtasks"') ||
-              lower.includes('"documentcitations"') ||
-              (delta.includes('{') && delta.includes('}'))
-            ) {
-              return;
-            }
-            this.streamedThoughts.update((prev) => (prev + delta).slice(-2500));
-            const cleanThought = this.cleanStreamedThoughts();
-            if (cleanThought) {
-              const lines = cleanThought
-                .split(/\r?\n/)
-                .map((l) => l.trim())
-                .filter((l) => l.length > 6);
-              if (lines.length > 0) {
-                const lastLine = lines[lines.length - 1];
-                this.liveActionSummary.set(lastLine.length > 96 ? `${lastLine.slice(0, 96).trim()}...` : lastLine);
-              }
-            }
-          },
-          onProposalReady: (prop) => {
-            this.handleAssistantTurn(prop);
-          },
-          onCompleted: (done) => {
-            this.stopThinkingTimer();
-            this.isStreaming.set(false);
-            this.isThinkingExpanded.set(false);
-            if (done?.totalDurationMs && done.totalDurationMs > 0) {
-              this.chatHistory.update((list) => {
-                if (list.length === 0) return list;
-                const copy = [...list];
-                for (let i = copy.length - 1; i >= 0; i--) {
-                  if (copy[i].role === 'agent') {
-                    const updated = { ...copy[i] };
-                    if (!updated.durationMs || updated.durationMs <= 0) {
-                      updated.durationMs = done.totalDurationMs;
-                    }
-                    if (!updated.thinkingSummary) {
-                      updated.thinkingSummary = this.buildFallbackThinkingSummary(updated);
-                    }
-                    copy[i] = updated;
-                    break;
-                  }
-                }
-                return copy;
-              });
-            }
-            this.saveSession();
-            this.loadProjectSessions();
-          },
-          onError: (err) => {
-            this.stopThinkingTimer();
-            this.isThinkingExpanded.set(false);
-            this.errorMessage.set(err.message || 'Đã xảy ra lỗi khi phân tách công việc.');
-            this.isStreaming.set(false);
-          },
-        },
-        this.abortController.signal
-      );
-    } catch (err: any) {
-      this.stopThinkingTimer();
-      this.isThinkingExpanded.set(false);
-      if (err?.name !== 'AbortError') {
-        this.errorMessage.set('Kết nối luồng SSE bị gián đoạn. Vui lòng thử lại.');
+      // Đã có đề xuất và có tích chọn công việc: làm lại riêng các công việc đã chọn;
+      // ngược lại truyền qua stream hội thoại có trạng thái để định tuyến (hỏi đáp, điều chỉnh, xuất Excel, guardrail).
+      if (currentProposal && !file && !docText && promptText && checkedIds.length > 0) {
+        await this.regenerateSelectedTasksWithFeedback(promptText);
+        return;
       }
-      this.isStreaming.set(false);
+
+      const combinedText = [docText, promptText].filter(Boolean).join('\n\n');
+      if (!file && !combinedText) {
+        this.errorMessage.set('Vui lòng nhập yêu cầu, dán nội dung cuộc họp hoặc đính kèm tệp tài liệu (.docx, .pdf, .txt, .md).');
+        return;
+      }
+
+      this.errorMessage.set(null);
+      this.lastRequestFile = file;
+      const nowTime = new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+
+      this.chatHistory.update((list) => [
+        ...list,
+        {
+          id: `user_${Date.now()}`,
+          role: 'user',
+          text: promptText
+            ? (promptText.length > 1500 ? `${promptText.slice(0, 280).trim()}...` : promptText)
+            : (docText ? `Đã dán nội dung tài liệu (${docText.length} ký tự)` : `Phân tích tệp đính kèm: ${file?.name}`),
+          fullContent: combinedText && combinedText !== promptText ? combinedText : (promptText.length > 1500 ? promptText : undefined),
+          isContentExpanded: false,
+          fileName: file?.name,
+          fileSizeLabel: file ? this.formatFileSize(file.size) : undefined,
+          timestamp: nowTime,
+        },
+      ]);
+
+      this.promptInput.set('');
+      this.pastedDocumentText.set('');
+      this.attachedFile.set(null);
+
+      const rawPreview = (promptText || docText || file?.name || '').replace(/\s+/g, ' ').trim();
+      const shortPreview = rawPreview.length > 48 ? `${rawPreview.slice(0, 48).trim()}...` : rawPreview;
+      const initTarget = file ? file.name : 'Định tuyến Ý định';
+      const initSummary = file
+        ? `Đọc tệp đính kèm "${file.name}"`
+        : (shortPreview ? `Đọc yêu cầu "${shortPreview}"` : 'Đọc nội dung tài liệu đã dán');
+
+      this.isStreaming.set(true);
+      this.currentStepIndex.set(1);
+      this.currentPercent.set(10);
+      this.liveActionVerb.set('Phân tích');
+      this.liveActionTarget.set(initTarget);
+      this.liveActionSummary.set(initSummary);
+      this.currentStepLabel.set(`Phân tích · ${initTarget} — ${initSummary}`);
+      this.currentStepDetail.set(initSummary);
+      this.stepsLog.set([]);
+      this.toolCallsLog.set([]);
+      this.streamedThoughts.set('');
+      // Mặc định Thinking luôn đóng gọn để không che nội dung trao đổi
+      this.isThinkingExpanded.set(false);
+    this.isRunDetailOpen.set(false);
+    this.lastRunSeconds.set(null);
+    this.startThinkingTimer();
+    this.startElapsedTimer();
+
+      this.abortController = new AbortController();
+      this.scrollChatToBottom();
+
+      // Nội dung gõ rất dài (biên bản họp dán thẳng vào ô chat) được coi là tài liệu, câu ngắn được coi là câu lệnh hội thoại
+      const promptIsDocument = promptText.length > 1500;
+      const effectiveDoc = [docText, promptIsDocument ? promptText : ''].filter(Boolean).join('\n\n');
+      const effectivePrompt = promptIsDocument ? '' : promptText;
+
+      try {
+        await this.aiService.streamDecomposeSprint(
+          {
+            projectId: this.projectId,
+            // Chỉ gửi nội dung tài liệu thật người dùng dán vào; không chèn câu mặc định để bộ phân loại ý định đọc đúng câu hỏi
+            text: effectiveDoc || undefined,
+            prompt: effectivePrompt || (effectiveDoc || file ? 'Phân tích tài liệu dự án và lập kế hoạch Sprint tiếp theo.' : undefined),
+            file,
+            model: this.selectedModel(),
+            // Hội thoại có trạng thái: tiếp tục cùng một phiên Redis để Trợ Lý AI nhớ toàn bộ ngữ cảnh trước đó
+            sessionId: this.activeSessionId() || undefined,
+          },
+          {
+            onSessionInit: (init) => {
+              this.activeSessionId.set(init.sessionId);
+            },
+            onStepProgress: (step) => {
+              this.currentStepIndex.set(step.stepIndex);
+              this.currentPercent.set(step.percent);
+              this.currentStepLabel.set(step.labelVi);
+              this.currentStepDetail.set(step.detail ?? '');
+              this.updateLiveActionFromStep(step, shortPreview);
+              this.stepsLog.update((prev) => {
+                const filtered = prev.filter((s) => s.stepIndex !== step.stepIndex);
+                return [...filtered, step].sort((a, b) => a.stepIndex - b.stepIndex);
+              });
+            },
+            onToolCall: (tool) => {
+              this.toolCallsLog.update((prev) => [...prev, tool]);
+              this.updateLiveActionFromTool(tool);
+            },
+            onThoughtDelta: (delta) => {
+              if (!delta) return;
+              // Loại bỏ hoàn toàn các chuỗi JSON payload kỹ thuật khỏi hiển thị luồng suy luận
+              const lower = delta.toLowerCase();
+              if (
+                lower.includes('"storypoints"') ||
+                lower.includes('"tasks"') ||
+                lower.includes('"epictitle"') ||
+                lower.includes('"assigneename"') ||
+                lower.includes('"estimatedhours"') ||
+                lower.includes('"acceptancecriteria"') ||
+                lower.includes('"subtasks"') ||
+                lower.includes('"documentcitations"') ||
+                (delta.includes('{') && delta.includes('}'))
+              ) {
+                return;
+              }
+              this.streamedThoughts.update((prev) => (prev + delta).slice(-2500));
+              const cleanThought = this.cleanStreamedThoughts();
+              if (cleanThought) {
+                const lines = cleanThought
+                  .split(/\r?\n/)
+                  .map((l) => l.trim())
+                  .filter((l) => l.length > 6);
+                if (lines.length > 0) {
+                  const lastLine = lines[lines.length - 1];
+                  this.liveActionSummary.set(lastLine.length > 96 ? `${lastLine.slice(0, 96).trim()}...` : lastLine);
+                }
+              }
+            },
+            onProposalReady: (prop) => {
+              this.handleAssistantTurn(prop);
+            },
+            onCompleted: (done) => {
+              this.finishRun();
+              this.stopThinkingTimer();
+              this.isThinkingExpanded.set(false);
+              if (done?.totalDurationMs && done.totalDurationMs > 0) {
+                this.chatHistory.update((list) => {
+                  if (list.length === 0) return list;
+                  const copy = [...list];
+                  for (let i = copy.length - 1; i >= 0; i--) {
+                    if (copy[i].role === 'agent') {
+                      const updated = { ...copy[i] };
+                      if (!updated.durationMs || updated.durationMs <= 0) {
+                        updated.durationMs = done.totalDurationMs;
+                      }
+                      if (!updated.thinkingSummary) {
+                        updated.thinkingSummary = this.buildFallbackThinkingSummary(updated);
+                      }
+                      copy[i] = updated;
+                      break;
+                    }
+                  }
+                  return copy;
+                });
+              }
+              this.saveSession();
+              this.loadProjectSessions();
+            },
+            onError: (err) => {
+              this.stopThinkingTimer();
+              this.isThinkingExpanded.set(false);
+              this.errorMessage.set(err.message || 'Đã xảy ra lỗi khi phân tách công việc.');
+              this.finishRun();
+            },
+          },
+          this.abortController.signal
+        );
+      } catch (err: unknown) {
+        this.stopThinkingTimer();
+        this.isThinkingExpanded.set(false);
+        if (!(err instanceof Error && err.name === 'AbortError')) {
+          this.errorMessage.set('Mất kết nối tới máy chủ trong lúc phân tích. Vui lòng thử lại.');
+        }
+        this.finishRun();
+      }
     }
-  }
 
   /**
    * Xử lý một lượt trả lời của Trợ Lý AI trong hội thoại có trạng thái.
@@ -2301,7 +2444,7 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
       }
 
       const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-      const safeKey = (this.projectKey || 'ProjectMgmt').replace(/[^\w\-]/g, '');
+      const safeKey = (this.projectKey || 'ProjectMgmt').replace(/[^\w-]/g, '');
       const effectiveSpec: AiExcelExportSpecDto = spec ?? {
         scope: 'project_all',
         title: `BÁO CÁO TỔNG HỢP DỰ ÁN - ${(this.projectName || safeKey).toUpperCase()}`,
@@ -2343,7 +2486,7 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
       const committedCount = prop.tasks.length;
       this.appendAssistantNote(
         res.message ||
-          `Đã lưu ${res.createdTaskCount} công việc và ${res.createdSubtaskCount} việc con vào kho Product Backlog của dự án.`,
+        `Đã lưu ${res.createdTaskCount} công việc và ${res.createdSubtaskCount} việc con vào kho Product Backlog của dự án.`,
         'push_backlog_done'
       );
       // Các mục đã lưu thật vào dự án: dọn khỏi bảng đề xuất để không lưu trùng ở lượt sau
@@ -2352,8 +2495,8 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
       this.saveSession();
       this.dataChanged.emit();
       this.toastService.show(`Đã đẩy ${committedCount} hạng mục vào kho Backlog.`, 'success');
-    } catch (err: any) {
-      const msg = err?.error?.message || 'Không thể đẩy đề xuất vào kho Backlog.';
+    } catch (err: unknown) {
+      const msg = apiErrorMessage(err, 'Không thể đẩy đề xuất vào kho Backlog.');
       this.errorMessage.set(msg);
       this.appendAssistantNote(`Chưa thể lưu vào kho Backlog: ${msg}`);
     } finally {
@@ -2419,8 +2562,8 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
       mode === 'cancel'
         ? []
         : (plan.candidates || [])
-            .filter((c) => this.isRemovalCandidateSelected(plan, c.issueId))
-            .map((c) => c.issueId);
+          .filter((c) => this.isRemovalCandidateSelected(plan, c.issueId))
+          .map((c) => c.issueId);
 
     if (mode !== 'cancel' && selectedIds.length === 0) {
       this.toastService.show('Vui lòng chọn ít nhất một công việc để thực hiện.', 'info');
@@ -2478,13 +2621,19 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
       } else {
         this.toastService.show('Đã hủy bỏ thao tác gỡ / xóa công việc.', 'info');
       }
-    } catch (err: any) {
-      const msg = err?.error?.message || 'Không thể thực hiện xác nhận gỡ / xóa công việc.';
+    } catch (err: unknown) {
+      const msg = apiErrorMessage(err, 'Không thể thực hiện xác nhận gỡ / xóa công việc.');
       this.errorMessage.set(msg);
       this.toastService.show(msg, 'error');
     } finally {
       this.confirmingRemovalPlanId.set(null);
     }
+  }
+
+  private finishRun(): void {
+    this.stopElapsedTimer();
+    if (this.isStreaming()) this.lastRunSeconds.set(this.elapsedSeconds());
+    this.isStreaming.set(false);
   }
 
   private normalizeProposal(prop: AiSprintProposalDto): void {
@@ -2678,7 +2827,7 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
     });
   }
 
-  restoreSessionFromHistory(session: any): void {
+  restoreSessionFromHistory(session: AiSessionSummary): void {
     this.isSessionHistoryOpen.set(false);
     const titleLabel = session.title || session.sprintGoal || 'Phiên làm việc';
     this.toastService.info('Phiên làm việc', `Đang khôi phục phiên "${titleLabel}"...`);
@@ -2736,7 +2885,7 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
     });
   }
 
-  deleteSessionFromHistory(session: any, event: Event): void {
+  deleteSessionFromHistory(session: AiSessionSummary, event: Event): void {
     event.stopPropagation();
     if (!this.projectId || !session?.sessionId) return;
     this.aiService.deleteSession(session.sessionId, this.projectId).subscribe({
@@ -2751,6 +2900,11 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
         this.toastService.error('Xóa phiên', 'Không thể xóa phiên làm việc này.');
       },
     });
+  }
+
+  /** Nhãn ngắn tầng ước lượng Story Point hiển thị cạnh ô SP. */
+  storyPointMethodLabel(method: string | null | undefined): string {
+    return method === 'LightGBM' ? 'GBM' : method === 'WeightedKNN' ? 'KNN' : 'AI';
   }
 
   onTaskFieldChanged(): void {
@@ -2918,11 +3072,17 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
     this.isRegeneratingBatch.set(true);
     try {
       const updated = await firstValueFrom(this.aiService.regenerateFullProposal(sessionId, feedback));
+      this.regenerateAllFeedback.set('');
+      if (updated.fallbackReason) {
+        // AI không chỉnh được: giữ nguyên đề xuất đang duyệt (kể cả chỉnh tay), chỉ báo lý do.
+        this.toastService.warning('Chưa chỉnh được đề xuất', updated.fallbackReason);
+        return;
+      }
       this.normalizeProposal(updated);
       this.proposal.set(updated);
       this.showRegenerateAllBar.set(false);
-      this.regenerateAllFeedback.set('');
-      this.toastService.show('Đã làm lại toàn bộ đề xuất Sprint thành công.', 'success');
+      this.saveSession();
+      this.toastService.show('Đã chỉnh sửa đề xuất theo yêu cầu.', 'success');
     } catch {
       this.toastService.show('Không thể làm lại toàn bộ đề xuất.', 'error');
     } finally {
@@ -2934,7 +3094,7 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
     const prop = this.proposal();
     const sessionId = this.activeSessionId();
     if (!prop || !sessionId) return;
-    this.aiService.updateStagedProposal(sessionId, prop).subscribe({ error: () => {} });
+    this.aiService.updateStagedProposal(sessionId, prop).subscribe({ error: () => { } });
   }
 
   async commitSprintProposal(): Promise<void> {
@@ -2977,8 +3137,8 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
         sprintName: res.sprintName,
         createdCount: res.createdIssueCount,
       });
-    } catch (err: any) {
-      const msg = err?.error?.message || 'Không thể áp dụng đề xuất vào Sprint tiếp theo.';
+    } catch (err: unknown) {
+      const msg = apiErrorMessage(err, 'Không thể áp dụng đề xuất vào Sprint tiếp theo.');
       this.errorMessage.set(msg);
     } finally {
       this.isApplying.set(false);

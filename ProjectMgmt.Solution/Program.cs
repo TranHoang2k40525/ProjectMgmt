@@ -30,6 +30,8 @@ using ProjectMgmt.ProjectManagement.Contracts;
 using ProjectMgmt.Solution.Security;
 using ProjectMgmt.Solution.Realtime;
 using ProjectMgmt.Solution.Services;
+using ProjectMgmt.Solution.Services.Ai.Rag;
+using DeliveryIntelligence.Infrastructure.Services.Rag;
 using Serilog;
 using System.Globalization;
 using System.Security.Claims;
@@ -44,7 +46,18 @@ using ProjectMgmt.Solution.McpServers;
 using ProjectMgmt.Solution.Services.Ai;
 using ProjectMgmt.Solution.Services.Ai.Adapters;
 
-var builder = WebApplication.CreateBuilder(args);
+var isMcpStdioMode = McpStdioServer.ShouldRunStdioMode(args);
+var hostArgs = isMcpStdioMode
+    ? args.Where(a => !string.Equals(a, "--mcp-stdio", StringComparison.OrdinalIgnoreCase)
+                   && !string.Equals(a, "--mcp", StringComparison.OrdinalIgnoreCase)).ToArray()
+    : args;
+var builder = isMcpStdioMode
+    ? WebApplication.CreateBuilder(new WebApplicationOptions
+    {
+        Args = hostArgs,
+        ContentRootPath = McpStdioServer.ResolveContentRootPath()
+    })
+    : WebApplication.CreateBuilder(hostArgs);
 
 builder.Configuration
     .AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true)
@@ -56,17 +69,24 @@ var logFilePath = Path.Combine(
     "Logs",
     "ProjectMgmt-.log");
 
-builder.Host.UseSerilog((context, services, loggerConfiguration) => loggerConfiguration
-    .ReadFrom.Configuration(context.Configuration)
-    .ReadFrom.Services(services)
-    .Enrich.FromLogContext()
-    .WriteTo.Console(formatProvider: CultureInfo.InvariantCulture)
-    .WriteTo.File(
-        logFilePath,
-        rollingInterval: RollingInterval.Day,
-        retainedFileCountLimit: 14,
-        formatProvider: CultureInfo.InvariantCulture,
-        shared: true));
+builder.Host.UseSerilog((context, services, loggerConfiguration) =>
+{
+    loggerConfiguration
+        .ReadFrom.Configuration(context.Configuration)
+        .ReadFrom.Services(services)
+        .Enrich.FromLogContext()
+        .WriteTo.File(
+            logFilePath,
+            rollingInterval: RollingInterval.Day,
+            retainedFileCountLimit: 14,
+            formatProvider: CultureInfo.InvariantCulture,
+            shared: true);
+
+    if (!isMcpStdioMode)
+    {
+        loggerConfiguration.WriteTo.Console(formatProvider: CultureInfo.InvariantCulture);
+    }
+});
 
 var connectionString = builder.Configuration.GetConnectionString("ProjectMgmt");
 if (string.IsNullOrWhiteSpace(connectionString))
@@ -352,6 +372,32 @@ builder.Services.Configure<RedisOptions>(builder.Configuration.GetSection("Redis
 builder.Services.Configure<QdrantOptions>(builder.Configuration.GetSection("Qdrant"));
 builder.Services.Configure<LangfuseOptions>(builder.Configuration.GetSection("Langfuse"));
 
+// --- RAG trên Spec Hub: URL, model, tham số đọc từ section "Rag" (appsettings*.json), key từ user-secrets/biến môi trường ---
+builder.Services.Configure<RagOptions>(builder.Configuration.GetSection(RagOptions.SectionName));
+builder.Services.PostConfigure<RagOptions>(rag =>
+{
+    // Thử nghiệm với OpenAI: chưa đặt Rag:*:ApiKey thì dùng key Ai:OpenAi:ApiKey đã cấu hình cho phần chat.
+    var openAiKey = builder.Configuration["Ai:OpenAi:ApiKey"];
+    foreach (var endpoint in new[] { rag.Embedding, rag.Vision })
+    {
+        if (string.IsNullOrWhiteSpace(endpoint.ApiKey) && string.Equals(endpoint.Provider, "OpenAi", StringComparison.OrdinalIgnoreCase)
+            && !string.IsNullOrWhiteSpace(openAiKey) && !openAiKey.StartsWith("YOUR_", StringComparison.OrdinalIgnoreCase))
+        {
+            endpoint.ApiKey = openAiKey;
+        }
+    }
+});
+builder.Services.AddSingleton(sp => sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<RagOptions>>().Value);
+builder.Services.AddHttpClient("RagClient", client => client.Timeout = Timeout.InfiniteTimeSpan); // timeout theo Rag:*:TimeoutSeconds
+builder.Services.AddScoped<IEmbeddingClient>(sp => new OpenAiCompatibleEmbeddingClient(
+    sp.GetRequiredService<IHttpClientFactory>().CreateClient("RagClient"), sp.GetRequiredService<RagOptions>().Embedding));
+builder.Services.AddScoped<IImageTextReader>(sp => new OpenAiCompatibleVisionClient(
+    sp.GetRequiredService<IHttpClientFactory>().CreateClient("RagClient"), sp.GetRequiredService<RagOptions>().Vision));
+builder.Services.AddScoped<DocumentChunkStore>();
+builder.Services.AddScoped<RagSearchService>();
+builder.Services.AddScoped<SpecDocumentIndexer>();
+builder.Services.AddHostedService<RagIndexingBackgroundService>();
+
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<MemoryStateStagingService>();
 builder.Services.AddScoped<IStateStagingService>(sp =>
@@ -362,7 +408,15 @@ builder.Services.AddScoped<IStateStagingService>(sp =>
     var logger = sp.GetService<ILogger<ResilientStateStagingService>>();
     return new ResilientStateStagingService(memory, redisOptions, primary, logger);
 });
-builder.Services.AddScoped<IVectorSearchService, ResilientVectorSearchService>();
+// Tìm kiếm ngữ nghĩa qua bảng AiDocumentChunk khi RAG đã cấu hình; chưa cấu hình hoặc API lỗi thì tìm theo từ khóa.
+builder.Services.AddScoped<IVectorSearchService>(sp => new ResilientVectorSearchService(
+    sp.GetRequiredService<IExternalVectorSearchProvider>(),
+    sp.GetRequiredService<ISpecKeywordFallbackProvider>(),
+    circuitBreaker: null,
+    qdrantEnabled: sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<RagOptions>>().Value.IsSearchReady
+        || sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<QdrantOptions>>().Value.Enabled,
+    timeout: TimeSpan.FromSeconds(Math.Max(5, builder.Configuration.GetValue<int?>("Rag:Embedding:TimeoutSeconds") ?? 30)),
+    logger: sp.GetService<ILogger<ResilientVectorSearchService>>()));
 builder.Services.AddScoped<IAiTraceService, ResilientTraceService>();
 
 // --- AI Model Client & External Providers (Milestone M2) ---
@@ -374,7 +428,12 @@ builder.Services.AddHttpClient("AiClient", client =>
 builder.Services.AddScoped<IAiModelClient, MultiProviderAiModelClient>();
 // Đăng ký Singleton cho Redis Staging Provider để ConnectionMultiplexer dùng chung toàn ứng dụng, tránh socket exhaustion
 builder.Services.AddSingleton<IExternalStagingProvider, StackExchangeRedisStagingProvider>();
-builder.Services.AddScoped<IExternalVectorSearchProvider, QdrantVectorSearchProvider>();
+builder.Services.AddScoped<QdrantVectorSearchProvider>();
+builder.Services.AddScoped<MySqlVectorSearchProvider>();
+builder.Services.AddScoped<IExternalVectorSearchProvider>(sp =>
+    sp.GetRequiredService<RagOptions>().IsSearchReady
+        ? sp.GetRequiredService<MySqlVectorSearchProvider>()
+        : sp.GetRequiredService<QdrantVectorSearchProvider>());
 builder.Services.AddScoped<IExternalTraceExporter, LangfuseTraceExporter>();
 builder.Services.AddScoped<ISpecKeywordFallbackProvider, SpecHubKeywordFallbackProvider>();
 
@@ -389,6 +448,14 @@ builder.Services.AddScoped<IMcpToolRegistry, McpToolRegistry>();
 // --- Document Text Extractor & Sprint Decomposition Pipeline (Milestone M2 & M3) ---
 builder.Services.AddSingleton<IAiTokenUsageTracker, AiTokenUsageTracker>();
 builder.Services.AddSingleton<IPromptTemplateService, PromptTemplateService>();
+builder.Services.AddSingleton<Planning.Application.Prioritization.IBwmWeightSolver, Planning.Application.Prioritization.BwmWeightSolver>();
+builder.Services.AddSingleton<Planning.Application.Prioritization.ITopsisTaskRanker, Planning.Application.Prioritization.TopsisTaskRanker>();
+builder.Services.AddScoped<IProjectPrioritizationService, ProjectPrioritizationService>();
+builder.Services.AddSingleton<Planning.Application.Allocation.IGroundedSuitabilityScorer, Planning.Application.Allocation.GroundedSuitabilityScorer>();
+builder.Services.AddSingleton<Planning.Application.Allocation.ICpSatSprintAllocationSolver, Planning.Application.Allocation.CpSatSprintAllocationSolver>();
+builder.Services.AddScoped<ISprintAllocationService, SprintAllocationService>();
+builder.Services.AddSingleton<Planning.Application.Estimation.IHybridStoryPointEstimator, Planning.Application.Estimation.HybridStoryPointEstimator>();
+builder.Services.AddScoped<IStoryPointEstimationService, StoryPointEstimationService>();
 builder.Services.AddScoped<IAiDocumentTextExtractor, AiDocumentTextExtractor>();
 builder.Services.AddScoped<IAiConversationSessionStore, AiConversationSessionStore>();
 builder.Services.AddScoped<IAiSprintDecompositionService, AiSprintDecompositionService>();
@@ -396,6 +463,12 @@ builder.Services.AddScoped<IAiSprintCommitCoordinator, AiSprintCommitCoordinator
 builder.Services.AddScoped<IAiTaskQuickActionService, AiTaskQuickActionService>();
 
 var app = builder.Build();
+
+if (isMcpStdioMode)
+{
+    await McpStdioServer.RunAsync(app.Services, app.Configuration);
+    return;
+}
 
 if (!builder.Configuration.GetValue<bool>("LocalDevelopment:SkipStartupSeed"))
 using (var scope = app.Services.CreateScope())
@@ -473,7 +546,7 @@ CREATE TABLE IF NOT EXISTS SprintMessage (
             Log.Warning(ex, "Could not ensure SprintMessage table exists");
         }
 
-        await TestAccountSeeder.SeedAsync(scope.ServiceProvider);
+        // Đã tắt tự động seed tài khoản test khi khởi động để tránh chèn thành viên và dữ liệu mẫu vào tổ chức/dự án thật.
     }
     catch
     {

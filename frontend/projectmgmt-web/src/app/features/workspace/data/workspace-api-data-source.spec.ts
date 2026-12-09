@@ -11,7 +11,7 @@ import { ProjectManagementService } from '../../../core/services/project-managem
 import { WorkspaceApiDataSource } from './workspace-api-data-source';
 import { CreateProjectRequest, DEFAULT_ISSUE_TYPES, WorkflowTemplate } from './workspace.models';
 
-const API = `${environment.apiBaseUrl}/v1`;
+const API = environment.apiBaseUrl;
 const org = { id: 'org-1', name: 'HUCE Lab', slug: 'huce-lab', ownerId: 'me', isActive: true, createdAt: '2026-10-01T00:00:00Z' };
 const project = {
   id: 'p-1', orgId: 'org-1', projectKey: 'LMS', name: 'Học tập', description: null, leadUserId: 'me', type: 'Scrum',
@@ -28,6 +28,7 @@ describe('WorkspaceApiDataSource', () => {
   let realProjects: typeof project[];
 
   beforeEach(() => {
+    TestBed.resetTestingModule();
     realProjects = [project];
     pm = {
       allProjectsList: signal(realProjects),
@@ -95,7 +96,7 @@ describe('WorkspaceApiDataSource', () => {
     expect(orgs.value?.map(item => [item.id, item.myRole, item.memberCount])).toEqual([['org-1', 'Owner', 1]]);
 
     const recent = collect(source.listRecent());
-    http.expectOne(`${API}/users/me/recent`).flush({}, { status: 404, statusText: 'Not Found' });
+    http.expectOne(`${API}/users/me/recent?limit=100`).flush({}, { status: 404, statusText: 'Not Found' });
     expect(recent.value).toEqual([]);
   });
 

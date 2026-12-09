@@ -640,6 +640,83 @@ namespace Planning.Infrastructure.Migrations
                     MySqlEntityTypeBuilderExtensions.UseCollation(b, "utf8mb4_0900_ai_ci");
                 });
 
+            modelBuilder.Entity("Planning.Domain.Entities.PlanningPokerSession", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime(6)")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
+
+                    b.Property<decimal?>("FinalStoryPoints")
+                        .HasColumnType("decimal(4,1)");
+
+                    b.Property<Guid>("IssueId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<Guid?>("SprintId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("varchar(20)")
+                        .HasDefaultValue("Voting");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime(6)")
+                        .HasDefaultValueSql("NULL ON UPDATE CURRENT_TIMESTAMP(6)");
+
+                    b.HasKey("Id")
+                        .HasName("PRIMARY");
+
+                    b.HasIndex(new[] { "IssueId" }, "IX_Poker_Issue");
+
+                    b.ToTable("PlanningPokerSession", (string)null);
+
+                    MySqlEntityTypeBuilderExtensions.HasCharSet(b, "utf8mb4");
+                    MySqlEntityTypeBuilderExtensions.UseCollation(b, "utf8mb4_0900_ai_ci");
+                });
+
+            modelBuilder.Entity("Planning.Domain.Entities.PlanningPokerVote", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<decimal>("VoteValue")
+                        .HasColumnType("decimal(4,1)");
+
+                    b.Property<DateTime>("VotedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime(6)")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
+
+                    b.HasKey("Id")
+                        .HasName("PRIMARY");
+
+                    b.HasIndex(new[] { "SessionId", "UserId" }, "UQ_PokerVote_User")
+                        .IsUnique();
+
+                    b.ToTable("PlanningPokerVote", (string)null);
+
+                    MySqlEntityTypeBuilderExtensions.HasCharSet(b, "utf8mb4");
+                    MySqlEntityTypeBuilderExtensions.UseCollation(b, "utf8mb4_0900_ai_ci");
+                });
+
             modelBuilder.Entity("Planning.Domain.Entities.Priority", b =>
                 {
                     b.Property<Guid>("Id")
@@ -868,6 +945,132 @@ namespace Planning.Infrastructure.Migrations
                     MySqlEntityTypeBuilderExtensions.UseCollation(b, "utf8mb4_0900_ai_ci");
                 });
 
+            modelBuilder.Entity("Planning.Domain.Entities.ProjectDocument", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<Guid?>("ApprovedByUserId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasColumnType("longtext");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime(6)")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("Extension")
+                        .HasColumnType("varchar(20)");
+
+                    b.Property<long>("FileSize")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L);
+
+                    b.Property<bool>("IsDirectory")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("tinyint(1)")
+                        .HasDefaultValue(false);
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("varchar(255)")
+                        .HasDefaultValue("");
+
+                    b.Property<Guid?>("ParentId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("char(36)")
+                        .UseCollation("utf8mb4_0900_ai_ci");
+
+                    MySqlPropertyBuilderExtensions.HasCharSet(b.Property<Guid>("ProjectId"), "utf8mb4");
+
+                    b.Property<string>("RelativePath")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("varchar(1000)")
+                        .HasDefaultValue("");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("varchar(20)")
+                        .HasDefaultValue("Draft");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("varchar(250)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime(6)")
+                        .HasDefaultValueSql("NULL ON UPDATE CURRENT_TIMESTAMP(6)");
+
+                    b.Property<int>("Version")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(1);
+
+                    b.HasKey("Id")
+                        .HasName("PRIMARY");
+
+                    b.HasIndex(new[] { "ParentId" }, "IX_ProjectDocument_Parent");
+
+                    b.HasIndex(new[] { "ProjectId" }, "IX_ProjectDocument_Project");
+
+                    b.ToTable("ProjectDocument", null, t =>
+                        {
+                            t.HasComment("Kho tài liệu đặc tả dự án (Spec Hub - Nguồn sự thật)");
+                        });
+
+                    MySqlEntityTypeBuilderExtensions.HasCharSet(b, "utf8mb4");
+                    MySqlEntityTypeBuilderExtensions.UseCollation(b, "utf8mb4_0900_ai_ci");
+                });
+
+            modelBuilder.Entity("Planning.Domain.Entities.ProjectDocumentComment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime(6)")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
+
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("HighlightedText")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("char(36)");
+
+                    b.HasKey("Id")
+                        .HasName("PRIMARY");
+
+                    b.HasIndex(new[] { "DocumentId" }, "IX_DocComment_Doc");
+
+                    b.ToTable("ProjectDocumentComment", (string)null);
+
+                    MySqlEntityTypeBuilderExtensions.HasCharSet(b, "utf8mb4");
+                    MySqlEntityTypeBuilderExtensions.UseCollation(b, "utf8mb4_0900_ai_ci");
+                });
+
             modelBuilder.Entity("Planning.Domain.Entities.ProjectVersion", b =>
                 {
                     b.Property<Guid>("Id")
@@ -929,6 +1132,40 @@ namespace Planning.Infrastructure.Migrations
                         {
                             t.HasComment("Tương đương Fix Version / Release của Jira");
                         });
+
+                    MySqlEntityTypeBuilderExtensions.HasCharSet(b, "utf8mb4");
+                    MySqlEntityTypeBuilderExtensions.UseCollation(b, "utf8mb4_0900_ai_ci");
+                });
+
+            modelBuilder.Entity("Planning.Domain.Entities.SpecStoryLink", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime(6)")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
+
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("Excerpt")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("IssueId")
+                        .HasColumnType("char(36)");
+
+                    b.HasKey("Id")
+                        .HasName("PRIMARY");
+
+                    b.HasIndex(new[] { "IssueId" }, "IX_SpecStoryLink_Issue");
+
+                    b.HasIndex(new[] { "DocumentId", "IssueId" }, "UQ_SpecStoryLink")
+                        .IsUnique();
+
+                    b.ToTable("SpecStoryLink", (string)null);
 
                     MySqlEntityTypeBuilderExtensions.HasCharSet(b, "utf8mb4");
                     MySqlEntityTypeBuilderExtensions.UseCollation(b, "utf8mb4_0900_ai_ci");
@@ -1092,6 +1329,116 @@ namespace Planning.Infrastructure.Migrations
                         {
                             t.HasComment("BỔ SUNG - AI ASSIGNMENT: trần công suất từng người, tránh gán quá tải");
                         });
+
+                    MySqlEntityTypeBuilderExtensions.HasCharSet(b, "utf8mb4");
+                    MySqlEntityTypeBuilderExtensions.UseCollation(b, "utf8mb4_0900_ai_ci");
+                });
+
+            modelBuilder.Entity("Planning.Domain.Entities.SprintMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)")
+                        .HasColumnName("Id")
+                        .UseCollation("utf8mb4_0900_ai_ci");
+
+                    MySqlPropertyBuilderExtensions.HasCharSet(b.Property<Guid>("Id"), "utf8mb4");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("Content")
+                        .UseCollation("utf8mb4_0900_ai_ci");
+
+                    MySqlPropertyBuilderExtensions.HasCharSet(b.Property<string>("Content"), "utf8mb4");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("CreatedAt");
+
+                    b.Property<bool>("IsDeleted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("tinyint(1)")
+                        .HasDefaultValue(false)
+                        .HasColumnName("IsDeleted");
+
+                    b.Property<Guid>("SprintId")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("SprintId")
+                        .UseCollation("utf8mb4_0900_ai_ci");
+
+                    MySqlPropertyBuilderExtensions.HasCharSet(b.Property<Guid>("SprintId"), "utf8mb4");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("UpdatedAt");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("UserId")
+                        .UseCollation("utf8mb4_0900_ai_ci");
+
+                    MySqlPropertyBuilderExtensions.HasCharSet(b.Property<Guid>("UserId"), "utf8mb4");
+
+                    b.HasKey("Id")
+                        .HasName("PRIMARY");
+
+                    b.HasIndex("SprintId")
+                        .HasDatabaseName("IX_SprintMessage_SprintId");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("IX_SprintMessage_UserId");
+
+                    b.ToTable("SprintMessage", (string)null);
+                });
+
+            modelBuilder.Entity("Planning.Domain.Entities.SprintRetrospectiveCard", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<Guid>("AuthorUserId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("ColumnType")
+                        .IsRequired()
+                        .HasColumnType("varchar(20)");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("ConvertedToIssueId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime(6)")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP(6)");
+
+                    b.Property<bool>("IsAnonymous")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("tinyint(1)")
+                        .HasDefaultValue(false);
+
+                    b.Property<Guid>("SprintId")
+                        .HasColumnType("char(36)")
+                        .UseCollation("utf8mb4_0900_ai_ci");
+
+                    MySqlPropertyBuilderExtensions.HasCharSet(b.Property<Guid>("SprintId"), "utf8mb4");
+
+                    b.Property<int>("VoteCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
+                    b.HasKey("Id")
+                        .HasName("PRIMARY");
+
+                    b.HasIndex(new[] { "SprintId" }, "IX_Retro_Sprint");
+
+                    b.ToTable("SprintRetrospectiveCard", (string)null);
 
                     MySqlEntityTypeBuilderExtensions.HasCharSet(b, "utf8mb4");
                     MySqlEntityTypeBuilderExtensions.UseCollation(b, "utf8mb4_0900_ai_ci");
@@ -1412,16 +1759,37 @@ namespace Planning.Infrastructure.Migrations
 
                     b.Property<string>("Category")
                         .IsRequired()
-                        .HasColumnType("varchar(20)")
+                        .HasColumnType("varchar(50)")
                         .HasColumnName("Category")
-                        .HasComment("ToDo / InProgress / Done - chuẩn hóa để tính báo cáo");
+                        .HasComment("Nhãn phân loại tự do của người dùng");
 
                     b.Property<string>("ColorHex")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("char(7)")
+                        .HasColumnType("varchar(10)")
                         .HasDefaultValue("#8993A4")
                         .HasColumnName("ColorHex");
+
+                    b.Property<bool>("IsActiveWork")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("tinyint(1)")
+                        .HasDefaultValue(false)
+                        .HasColumnName("IsActiveWork")
+                        .HasComment("Trạng thái đang thực hiện");
+
+                    b.Property<bool>("IsCanceled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("tinyint(1)")
+                        .HasDefaultValue(false)
+                        .HasColumnName("IsCanceled")
+                        .HasComment("Trạng thái đã hủy");
+
+                    b.Property<bool>("IsDone")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("tinyint(1)")
+                        .HasDefaultValue(false)
+                        .HasColumnName("IsDone")
+                        .HasComment("Trạng thái đánh dấu hoàn thành");
 
                     b.Property<bool>("IsInitial")
                         .ValueGeneratedOnAdd()
@@ -1461,8 +1829,6 @@ namespace Planning.Infrastructure.Migrations
                     b.ToTable("WorkflowStatus", null, t =>
                         {
                             t.HasComment("Mỗi Project tự định nghĩa bộ trạng thái riêng");
-
-                            t.HasCheckConstraint("CK_WorkflowStatus_Category", "`Category` IN ('ToDo','InProgress','Done')");
                         });
 
                     MySqlEntityTypeBuilderExtensions.HasCharSet(b, "utf8mb4");
@@ -1597,6 +1963,16 @@ namespace Planning.Infrastructure.Migrations
                         .HasConstraintName("FK_IssueType_Project");
                 });
 
+            modelBuilder.Entity("Planning.Domain.Entities.PlanningPokerVote", b =>
+                {
+                    b.HasOne("Planning.Domain.Entities.PlanningPokerSession", null)
+                        .WithMany()
+                        .HasForeignKey("SessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_PokerVote_Session");
+                });
+
             modelBuilder.Entity("Planning.Domain.Entities.Priority", b =>
                 {
                     b.HasOne("Planning.Domain.Entities.Project", null)
@@ -1626,6 +2002,26 @@ namespace Planning.Infrastructure.Migrations
                         .HasConstraintName("FK_ProjectComponent_Project");
                 });
 
+            modelBuilder.Entity("Planning.Domain.Entities.ProjectDocument", b =>
+                {
+                    b.HasOne("Planning.Domain.Entities.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_ProjectDocument_Project");
+                });
+
+            modelBuilder.Entity("Planning.Domain.Entities.ProjectDocumentComment", b =>
+                {
+                    b.HasOne("Planning.Domain.Entities.ProjectDocument", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_DocComment_Document");
+                });
+
             modelBuilder.Entity("Planning.Domain.Entities.ProjectVersion", b =>
                 {
                     b.HasOne("Planning.Domain.Entities.Project", null)
@@ -1636,6 +2032,16 @@ namespace Planning.Infrastructure.Migrations
                         .HasConstraintName("FK_ProjectVersion_Project");
                 });
 
+            modelBuilder.Entity("Planning.Domain.Entities.SpecStoryLink", b =>
+                {
+                    b.HasOne("Planning.Domain.Entities.ProjectDocument", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_SpecStoryLink_Doc");
+                });
+
             modelBuilder.Entity("Planning.Domain.Entities.SprintMemberCapacity", b =>
                 {
                     b.HasOne("Planning.Domain.Entities.Sprint", null)
@@ -1644,6 +2050,16 @@ namespace Planning.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("FK_SprintCapacity_Sprint");
+                });
+
+            modelBuilder.Entity("Planning.Domain.Entities.SprintRetrospectiveCard", b =>
+                {
+                    b.HasOne("Planning.Domain.Entities.Sprint", null)
+                        .WithMany()
+                        .HasForeignKey("SprintId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_Retro_Sprint");
                 });
 
             modelBuilder.Entity("Planning.Domain.Entities.SprintSnapshot", b =>

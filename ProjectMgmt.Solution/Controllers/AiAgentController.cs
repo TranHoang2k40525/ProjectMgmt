@@ -750,8 +750,12 @@ public class AiAgentController : ControllerBase
         updatedProposal.OrganizationId ??= project.OrgId;
         updatedProposal.UserId ??= userId.Value;
 
-        await _stagingService.SaveProposalAsync(request.SessionId, updatedProposal, TimeSpan.FromHours(2), ct);
-        await PersistUpdatedSessionAsync(scope, updatedProposal, ct);
+        // AI không chỉnh được (FallbackReason): đề xuất cũ trong staging/DB giữ nguyên, chỉ báo lý do về giao diện.
+        if (updatedProposal.FallbackReason is null)
+        {
+            await _stagingService.SaveProposalAsync(request.SessionId, updatedProposal, TimeSpan.FromHours(2), ct);
+            await PersistUpdatedSessionAsync(scope, updatedProposal, ct);
+        }
 
         return Ok(updatedProposal);
     }

@@ -5,6 +5,7 @@ import { environment } from '../../../environments/environment';
 import { IdentityService } from './identity.service';
 import { TOKEN_STORE, AuthSession } from '../auth/token-store';
 import { AccountApi } from '../api/account.api';
+import { readSseJsonEvents } from '../http/sse-events';
 
 export interface ProposedSubTaskDto {
   id: string;
@@ -12,6 +13,8 @@ export interface ProposedSubTaskDto {
   role: string;
   estimatedHours: number;
   storyPoints?: number;
+  storyPointMethod?: string | null;
+  storyPointReason?: string | null;
   priority?: string;
   status?: string;
   description?: string;
@@ -36,6 +39,14 @@ export interface ProposedTaskDto {
   storyPoints: number;
   estimatedHours: number;
   remainingHours: number;
+  rawBusinessValue?: number | null;
+  rawTimeCriticality?: number | null;
+  rawRiskReduction?: number | null;
+  topsisPriorityScore?: number | null;
+  topsisRank?: number | null;
+  /** Tầng ước lượng Story Point: LightGBM | WeightedKNN | LlmFallback. */
+  storyPointMethod?: string | null;
+  storyPointReason?: string | null;
   assigneeUserId?: string | null;
   assigneeName?: string | null;
   tags?: string[];
@@ -277,6 +288,8 @@ export interface AiSprintProposalDto {
   appliedPriorities?: string[];
   appliedIssueTypes?: string[];
   appliedLabels?: string[];
+  appliedBwmWeights?: Record<string, number> | null;
+  bwmConsistencyRatio?: number | null;
   tasks: ProposedTaskDto[];
   createdAtUtc?: string;
   intent?: AiConversationIntent | string | null;
@@ -290,6 +303,9 @@ export interface AiSprintProposalDto {
   totalConversationTurns?: number;
   hasOlderMessages?: boolean;
   oldestLoadedTurnIndex?: number | null;
+  /** Có khi AI không trả kết quả dùng được: bản nháp dựng sẵn (phân tích) hoặc đề xuất cũ giữ nguyên (làm lại). */
+  fallbackReason?: string | null;
+  warnings?: string[];
 }
 
 export interface AiConversationMessagesPageDto {
@@ -390,7 +406,7 @@ export class AiAgentService {
   private readonly baseUrl = `${environment.apiBaseUrl}/ai/agent`;
 
   private async getValidAccessToken(forceRefresh = false): Promise<string | null> {
-    let token = this.tokenStore.getAccessToken() ?? this.identity.authState().token;
+    const token = this.tokenStore.getAccessToken() ?? this.identity.authState().token;
     if (!forceRefresh && token) {
       return token;
     }
@@ -460,7 +476,7 @@ export class AiAgentService {
       formData.append('model', params.model);
     }
 
-    let token = await this.getValidAccessToken();
+    const token = await this.getValidAccessToken();
     const headers: Record<string, string> = {
       Accept: 'text/event-stream',
     };
@@ -505,19 +521,19 @@ export class AiAgentService {
       (eventType, parsed) => {
         switch (eventType) {
           case 'step_progress':
-            callbacks.onStepProgress?.(parsed);
+            callbacks.onStepProgress?.(parsed as AiStepProgressEvent);
             break;
           case 'tool_call':
-            callbacks.onToolCall?.(parsed);
+            callbacks.onToolCall?.(parsed as AiToolCallEvent);
             break;
           case 'proposal_ready':
-            callbacks.onPlanReady?.(parsed);
+            callbacks.onPlanReady?.(parsed as AiQuickActionPlanDto);
             break;
           case 'completed':
-            callbacks.onCompleted?.(parsed);
+            callbacks.onCompleted?.(parsed as Parameters<NonNullable<AiQuickActionStreamCallbacks['onCompleted']>>[0]);
             break;
           case 'error':
-            callbacks.onError?.(parsed);
+            callbacks.onError?.(parsed as { code: string; message: string });
             break;
         }
       },
@@ -541,7 +557,7 @@ export class AiAgentService {
     url: string,
     body: BodyInit,
     headers: Record<string, string>,
-    onEvent: (eventType: string, parsed: any) => void,
+    onEvent: (eventType: string, parsed: unknown) => void,
     onError: (err: { code: string; message: string }) => void,
     abortSignal?: AbortSignal
   ): Promise<void> {
@@ -583,70 +599,37 @@ export class AiAgentService {
       return;
     }
 
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder('utf-8');
-    let buffer = '';
-
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-
-      buffer += decoder.decode(value, { stream: true });
-      const blocks = buffer.split('\n\n');
-      buffer = blocks.pop() ?? '';
-
-      for (const block of blocks) {
-        const trimmed = block.trim();
-        if (!trimmed) continue;
-
-        let eventType = 'message';
-        const dataLines: string[] = [];
-
-        for (const line of trimmed.split('\n')) {
-          if (line.startsWith('event:')) {
-            eventType = line.slice('event:'.length).trim();
-          } else if (line.startsWith('data:')) {
-            dataLines.push(line.slice('data:'.length).trim());
-          }
-        }
-
-        const rawData = dataLines.join('\n');
-        if (!rawData) continue;
-
-        try {
-          const parsed = JSON.parse(rawData);
-          onEvent(eventType, parsed);
-        } catch {
-          // Ignore malformed chunk
-        }
-      }
+    for await (const event of readSseJsonEvents(response.body)) {
+      onEvent(event.type, event.payload);
     }
   }
 
-  private dispatchEvent(eventType: string, payload: any, callbacks: AiStreamCallbacks): void {
+  private dispatchEvent(eventType: string, payload: unknown, callbacks: AiStreamCallbacks): void {
+    if (!payload || typeof payload !== 'object') return;
+    // Event names select the DTO contract emitted by AiAgentController.
     switch (eventType) {
       case 'session_init':
-        callbacks.onSessionInit?.(payload);
+        callbacks.onSessionInit?.(payload as Parameters<NonNullable<AiStreamCallbacks['onSessionInit']>>[0]);
         break;
       case 'step_progress':
-        callbacks.onStepProgress?.(payload);
+        callbacks.onStepProgress?.(payload as AiStepProgressEvent);
         break;
       case 'tool_call':
-        callbacks.onToolCall?.(payload);
+        callbacks.onToolCall?.(payload as AiToolCallEvent);
         break;
       case 'thought_stream':
-        if (payload?.delta) {
+        if ('delta' in payload && typeof payload.delta === 'string') {
           callbacks.onThoughtDelta?.(payload.delta);
         }
         break;
       case 'proposal_ready':
-        callbacks.onProposalReady?.(payload);
+        callbacks.onProposalReady?.(payload as AiSprintProposalDto);
         break;
       case 'completed':
-        callbacks.onCompleted?.(payload);
+        callbacks.onCompleted?.(payload as Parameters<NonNullable<AiStreamCallbacks['onCompleted']>>[0]);
         break;
       case 'error':
-        callbacks.onError?.(payload);
+        callbacks.onError?.(payload as { code: string; message: string });
         break;
     }
   }

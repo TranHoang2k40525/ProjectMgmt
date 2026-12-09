@@ -11,9 +11,14 @@ using Planning.Infrastructure;
 using Planning.Infrastructure.Services;
 using ProjectMgmt.Core.Ai;
 using ProjectMgmt.Core.Security;
+using ProjectMgmt.Core.VectorSearch;
 
 public class SpecHubTools
 {
+    private const long MaxSingleEntryUncompressedBytes = 25L * 1024 * 1024;
+    private const long MaxTotalUncompressedBytes = 50L * 1024 * 1024;
+    private const int MaxExtractedTextLength = 500_000;
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
@@ -32,15 +37,18 @@ public class SpecHubTools
     private readonly PlanningDbContext _planning;
     private readonly ISpecHubStorageService _specStorage;
     private readonly ILogger<SpecHubTools> _logger;
+    private readonly IVectorSearchService? _vectorSearch;
 
     public SpecHubTools(
         PlanningDbContext planning,
         ISpecHubStorageService specStorage,
-        ILogger<SpecHubTools> logger)
+        ILogger<SpecHubTools> logger,
+        IVectorSearchService? vectorSearch = null)
     {
         _planning = planning;
         _specStorage = specStorage;
         _logger = logger;
+        _vectorSearch = vectorSearch;
     }
 
     public IReadOnlyList<AiToolDefinition> GetToolDefinitions()
@@ -83,14 +91,16 @@ public class SpecHubTools
             ),
             new(
                 "spec_hub_search",
-                "Tìm kiếm từ khóa, thuật ngữ kỹ thuật hoặc quy tắc nghiệp vụ xuyên suốt tất cả các tài liệu đặc tả trong Spec Hub của dự án.",
+                "Tìm theo ngữ nghĩa (RAG) các đoạn liên quan nhất trong toàn bộ tài liệu Spec Hub của dự án (văn bản, Word, Excel, PDF, ảnh). " +
+                "Trả về nội dung đoạn kèm trích dẫn: tài liệu, đề mục, số trang, điểm tương đồng. Chưa bật RAG thì tìm theo từ khóa.",
                 new JsonObject
                 {
                     ["type"] = "object",
                     ["properties"] = new JsonObject
                     {
                         ["projectId"] = new JsonObject { ["type"] = "string", ["description"] = "GUID của dự án" },
-                        ["keyword"] = new JsonObject { ["type"] = "string", ["description"] = "Từ khóa cần tra cứu" }
+                        ["keyword"] = new JsonObject { ["type"] = "string", ["description"] = "Câu hỏi hoặc từ khóa cần tra cứu (viết tự nhiên được)" },
+                        ["topK"] = new JsonObject { ["type"] = "integer", ["description"] = "Số đoạn trả về (1-20, mặc định 5)" }
                     },
                     ["required"] = new JsonArray { "projectId", "keyword" }
                 }
@@ -215,6 +225,10 @@ public class SpecHubTools
         }
 
         var sanitizedExtracted = InputGuardrail.SanitizeDocumentContent(extractedText).SanitizedText;
+        if (sanitizedExtracted.Length > MaxExtractedTextLength)
+        {
+            sanitizedExtracted = sanitizedExtracted[..MaxExtractedTextLength];
+        }
 
         var result = new
         {
@@ -231,7 +245,10 @@ public class SpecHubTools
         return SerializeJson(result, indented: true);
     }
 
-    public async Task<string> SearchAsync(Guid projectId, string keyword, IProjectScopeContext scope, CancellationToken ct = default)
+    public async Task<string> SearchAsync(Guid projectId, string keyword, IProjectScopeContext scope, CancellationToken ct = default) =>
+        await SearchAsync(projectId, keyword, scope, topK: 5, ct);
+
+    public async Task<string> SearchAsync(Guid projectId, string keyword, IProjectScopeContext scope, int topK, CancellationToken ct = default)
     {
         if (projectId == Guid.Empty)
         {
@@ -252,6 +269,29 @@ public class SpecHubTools
         }
 
         ProjectScopeGuard.Validate(scope, project.OrgId, projectId);
+
+        if (_vectorSearch != null)
+        {
+            // Ngữ nghĩa khi RAG đã bật; ResilientVectorSearchService tự quay về từ khóa nếu RAG tắt hoặc API lỗi.
+            var hits = await _vectorSearch.SearchRelevantSpecsAsync(projectId, keyword.Trim(), Math.Clamp(topK, 1, 20), ct);
+            if (hits.Count > 0)
+            {
+                return SerializeJson(new
+                {
+                    mode = hits.Any(hit => hit.Metadata.ContainsKey("chunkId")) ? "semantic" : "keyword",
+                    query = keyword.Trim(),
+                    results = hits.Select(hit => new
+                    {
+                        documentId = hit.Metadata.GetValueOrDefault("documentId") ?? hit.Id,
+                        documentName = hit.Title,
+                        heading = hit.Metadata.GetValueOrDefault("heading"),
+                        page = hit.Metadata.GetValueOrDefault("page"),
+                        score = hit.Score,
+                        content = hit.ContentSnippet
+                    })
+                }, indented: true);
+            }
+        }
 
         var docs = await _planning.ProjectDocuments.AsNoTracking()
             .Where(d => d.ProjectId == projectId && !d.IsDirectory)
@@ -281,7 +321,7 @@ public class SpecHubTools
 
     public async Task<string> SearchRelevantSpecsAsync(IProjectScopeContext scope, string keyword, int topK = 5, CancellationToken ct = default)
     {
-        return await SearchAsync(scope.ProjectId, keyword, scope, ct);
+        return await SearchAsync(scope.ProjectId, keyword, scope, topK, ct);
     }
 
     private static async Task<string> ExtractPdfAsync(Stream stream, CancellationToken ct)
@@ -291,10 +331,18 @@ public class SpecHubTools
             using var ms = new MemoryStream();
             await stream.CopyToAsync(ms, ct);
             var bytes = ms.ToArray();
+            if (bytes.Length == 0)
+            {
+                return "[Tài liệu PDF định dạng quét/hình ảnh hoặc bảo vệ mật khẩu]";
+            }
+
             var content = Encoding.ASCII.GetString(bytes);
+            var hasEmbeddedImages = content.Contains("/Subtype /Image", StringComparison.Ordinal)
+                || content.Contains("/Subtype/Image", StringComparison.Ordinal);
             var sb = new StringBuilder();
 
             var streamIdx = 0;
+            long totalDecompressed = 0;
             while ((streamIdx = content.IndexOf("stream", streamIdx, StringComparison.Ordinal)) != -1)
             {
                 var endStreamIdx = content.IndexOf("endstream", streamIdx, StringComparison.Ordinal);
@@ -310,9 +358,24 @@ public class SpecHubTools
                     using var decompStream = new MemoryStream(streamBytes);
                     using var ds = new DeflateStream(decompStream, CompressionMode.Decompress);
                     using var decompressed = new MemoryStream();
-                    await ds.CopyToAsync(decompressed, ct);
+                    var buffer = new byte[65536];
+                    int read;
+                    while ((read = await ds.ReadAsync(buffer, ct)) > 0)
+                    {
+                        totalDecompressed += read;
+                        if (decompressed.Length + read > MaxSingleEntryUncompressedBytes ||
+                            totalDecompressed > MaxTotalUncompressedBytes)
+                        {
+                            throw new InvalidOperationException("Luồng PDF giải nén vượt ngưỡng bộ nhớ an toàn.");
+                        }
+                        decompressed.Write(buffer, 0, read);
+                    }
                     var text = Encoding.UTF8.GetString(decompressed.ToArray());
                     ExtractPdfCommands(text, sb);
+                }
+                catch (InvalidOperationException)
+                {
+                    throw;
                 }
                 catch
                 {
@@ -320,11 +383,27 @@ public class SpecHubTools
                     ExtractPdfCommands(rawText, sb);
                 }
 
+                if (sb.Length >= MaxExtractedTextLength) break;
                 streamIdx = endStreamIdx + 9;
             }
 
             var result = sb.ToString().Trim();
-            return string.IsNullOrEmpty(result) ? "[Tài liệu PDF định dạng quét/hình ảnh hoặc bảo vệ mật khẩu]" : result;
+            if (string.IsNullOrEmpty(result))
+            {
+                return "[Tài liệu PDF định dạng quét/hình ảnh hoặc bảo vệ mật khẩu]";
+            }
+
+            var alnumCount = result.Count(char.IsLetterOrDigit);
+            if ((bytes.Length >= 2048 && alnumCount < 50) || hasEmbeddedImages)
+            {
+                result = $"[CẢNH BÁO TRÍCH XUẤT HÌNH ẢNH/SCAN]: Tài liệu PDF có ít văn bản khả đọc hoặc chứa hình ảnh/scan.\n{result}";
+            }
+
+            return result.Length > MaxExtractedTextLength ? result[..MaxExtractedTextLength] : result;
+        }
+        catch (InvalidOperationException ex)
+        {
+            return $"[Lỗi đọc PDF: {ex.Message}]";
         }
         catch
         {

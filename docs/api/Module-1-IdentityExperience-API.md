@@ -1,12 +1,12 @@
 # API Module 1 — Tài khoản, bảo mật và trải nghiệm người dùng
 
 > Tài liệu tích hợp chính thức cho backend **Hệ thống Quản lý Dự án Scrum tích hợp AI**.  
-> Cập nhật theo mã nguồn ngày 30/09/2026. Nếu tài liệu cũ mâu thuẫn với trang này, dùng trang này và Swagger của bản build hiện tại.
+> Đồng bộ theo mã nguồn ngày 07/12/2026 (`AccountController`, `UsersController`, `RolesController`, `WorkspaceController`, `OrganizationsController`). Nếu có khác biệt, đối chiếu trực tiếp Swagger của bản build hiện tại.
 
 ## 1. Bắt đầu nhanh
 
-- Base URL phát triển: `http://localhost:<backend-port>`.
-- API prefix: `/api/v1`.
+- Base URL phát triển: `http://localhost:<backend-port>` (hoặc IIS local theo cấu hình `environment.ts`).
+- API prefix auth/identity hiện hành: `/api/auth`, `/api/users`, `/api/roles`, `/api/sessions`, `/api/notifications` (nhóm endpoint Spec Hub RAG dùng cả `/api/projects/{projectId}/spec-hub/rag` và alias `/api/v1/...`).
 - API có bảo vệ nhận `Authorization: Bearer <accessToken>`.
 - Access token hết hạn sau 15 phút theo cấu hình mặc định; refresh token dùng để lấy cặp token mới.
 - JSON dùng `camelCase`; thời gian trả về theo UTC/ISO 8601.
@@ -62,10 +62,10 @@ Frontend phải rẽ nhánh theo cả HTTP status và `errorCode`. Không suy lu
 
 ### 3.1 Đăng ký và xác minh email
 
-1. `POST /api/v1/auth/register`
+1. `POST /api/auth/register`
 2. Backend tạo `User`, `UserProfile`, OTP `VerifyEmail` trong một transaction.
 3. Sau commit, backend gửi OTP qua email.
-4. Người dùng nhập mã tại `POST /api/v1/auth/otp/verify`.
+4. Người dùng nhập mã tại `POST /api/auth/otp/verify`.
 5. Thành công mới được đăng nhập.
 
 Request đăng ký:

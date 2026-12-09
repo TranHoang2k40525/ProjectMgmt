@@ -11,7 +11,7 @@ const contexts: Record<string, MockContext> = {
   'Bearer bob': { me: bob, visibleOrgs: [], users: [owner, bob] }
 };
 
-const API = `${environment.apiBaseUrl}/v1`;
+const API = environment.apiBaseUrl;
 
 let stored: string | null = null;
 /** Dự án thật mỗi người thấy qua GET /projects (theo token). */

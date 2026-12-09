@@ -159,28 +159,45 @@ public class OrganizationsController : ApiControllerBase
                 }
 
                 await using var trans = await planning.Database.BeginTransactionAsync();
-                await using var cmd = conn.CreateCommand();
-                cmd.Transaction = trans.GetDbTransaction();
+                var dbTrans = trans.GetDbTransaction();
 
-                var param = cmd.CreateParameter();
-                param.ParameterName = "@orgId";
-                param.Value = id.ToString();
-                cmd.Parameters.Add(param);
+                async Task ExecSafeAsync(string sql, bool ignoreMissingTable = false)
+                {
+                    await using var stepCmd = conn.CreateCommand();
+                    stepCmd.Transaction = dbTrans;
+                    stepCmd.CommandText = sql;
+                    var p = stepCmd.CreateParameter();
+                    p.ParameterName = "@orgId";
+                    p.Value = id.ToString();
+                    stepCmd.Parameters.Add(p);
+                    try
+                    {
+                        await stepCmd.ExecuteNonQueryAsync();
+                    }
+                    catch (MySqlConnector.MySqlException ex) when (ignoreMissingTable && ex.ErrorCode == MySqlConnector.MySqlErrorCode.NoSuchTable)
+                    {
+                        // Bỏ qua nếu bảng phụ trợ workspace chưa được khởi tạo trên môi trường cục bộ.
+                    }
+                }
 
-                cmd.CommandText = @"
-                    SET FOREIGN_KEY_CHECKS = 0;
-                    DELETE FROM OrganizationMember WHERE OrgId = @orgId;
-                    DELETE FROM OrganizationInvitation WHERE OrgId = @orgId;
-                    DELETE FROM OrganizationInviteLink WHERE OrgId = @orgId;
-                    DELETE FROM organizationworkflowtemplate WHERE OrgId = @orgId;
-                    DELETE FROM projectinvitation WHERE OrgId = @orgId;
-                    DELETE FROM UserRole WHERE ScopeType = 'Organization' AND ScopeId = @orgId;
-                    DELETE FROM UserRole WHERE ScopeType = 'Project' AND ScopeId IN (SELECT Id FROM Project WHERE OrgId = @orgId);
-                    DELETE FROM Project WHERE OrgId = @orgId;
-                    DELETE FROM Organization WHERE Id = @orgId;
-                    SET FOREIGN_KEY_CHECKS = 1;
-                ";
-                await cmd.ExecuteNonQueryAsync();
+                await ExecSafeAsync("SET FOREIGN_KEY_CHECKS = 0;");
+                try
+                {
+                    await ExecSafeAsync("DELETE FROM OrganizationMember WHERE OrgId = @orgId;", ignoreMissingTable: true);
+                    await ExecSafeAsync("DELETE FROM OrganizationInvitation WHERE OrgId = @orgId;", ignoreMissingTable: true);
+                    await ExecSafeAsync("DELETE FROM OrganizationInviteLink WHERE OrgId = @orgId;", ignoreMissingTable: true);
+                    await ExecSafeAsync("DELETE FROM OrganizationWorkflowTemplate WHERE OrgId = @orgId;", ignoreMissingTable: true);
+                    await ExecSafeAsync("DELETE FROM UserRecentVisit WHERE OrgId = @orgId;", ignoreMissingTable: true);
+                    await ExecSafeAsync("DELETE FROM UserRole WHERE ScopeType = 'Organization' AND ScopeId = @orgId;");
+                    await ExecSafeAsync("DELETE FROM UserRole WHERE ScopeType = 'Project' AND ScopeId IN (SELECT Id FROM Project WHERE OrgId = @orgId);");
+                    await ExecSafeAsync("DELETE FROM Project WHERE OrgId = @orgId;");
+                    await ExecSafeAsync("DELETE FROM Organization WHERE Id = @orgId;");
+                }
+                finally
+                {
+                    await ExecSafeAsync("SET FOREIGN_KEY_CHECKS = 1;");
+                }
+
                 await trans.CommitAsync();
 
                 return Ok(new { success = true, message = $"Đã xóa thành công tổ chức '{orgName}'." });
