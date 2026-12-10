@@ -204,7 +204,7 @@ public sealed class MultiProviderAiModelClient : IAiModelClient
                 ["generationConfig"] = new
                 {
                     temperature = prompt.Temperature ?? settings.Temperature,
-                    maxOutputTokens = prompt.MaxTokens ?? settings.MaxTokens
+                    maxOutputTokens = Math.Clamp(prompt.MaxTokens ?? settings.MaxTokens, 1024, 65536)
                 }
             };
 
@@ -331,7 +331,7 @@ public sealed class MultiProviderAiModelClient : IAiModelClient
         var requestBody = new Dictionary<string, object>
         {
             ["model"] = prompt.Model ?? settings.ModelName,
-            ["max_tokens"] = prompt.MaxTokens ?? settings.MaxTokens,
+            ["max_tokens"] = Math.Clamp(prompt.MaxTokens ?? settings.MaxTokens, 1024, 8192),
             ["messages"] = messages,
             ["stream"] = true,
             ["temperature"] = prompt.Temperature ?? settings.Temperature
@@ -453,7 +453,7 @@ public sealed class MultiProviderAiModelClient : IAiModelClient
             ["stream"] = true,
             ["temperature"] = prompt.Temperature ?? settings.Temperature
         };
-        if (prompt.MaxTokens.HasValue) requestBody["max_tokens"] = prompt.MaxTokens.Value;
+        if (prompt.MaxTokens.HasValue) requestBody["max_tokens"] = Math.Clamp(prompt.MaxTokens.Value, 1024, 16384);
 
         using var request = new HttpRequestMessage(HttpMethod.Post, url)
         {

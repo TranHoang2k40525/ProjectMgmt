@@ -267,14 +267,15 @@ Hệ thống không bị khóa chặt (vendor lock-in) vào bất kỳ một nh�
 {
   "Ai": {
     "Provider": "Gemini",
-    "DefaultModel": "gemini-3.6-flash",
-    "MaxTokens": 8192,
+    "DefaultModel": "gemini-3.5-flash",
+    "MaxTokens": 32768,
     "Temperature": 0.2,
-    "TimeoutSeconds": 180,
+    "TimeoutSeconds": 300,
     "Gemini": {
       "ApiKey": "YOUR_GEMINI_API_KEY",
       "Endpoint": "https://generativelanguage.googleapis.com",
-      "ModelName": "gemini-3.6-flash"
+      "ModelName": "gemini-3.5-flash",
+      "MaxTokens": 65536
     },
     "Claude": {
       "ApiKey": "YOUR_CLAUDE_API_KEY",

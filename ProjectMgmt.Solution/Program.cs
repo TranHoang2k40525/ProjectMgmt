@@ -423,7 +423,7 @@ builder.Services.AddScoped<IAiTraceService, ResilientTraceService>();
 builder.Services.AddHttpClient();
 builder.Services.AddHttpClient("AiClient", client =>
 {
-    client.Timeout = TimeSpan.FromSeconds(180);
+    client.Timeout = TimeSpan.FromSeconds(300);
 });
 builder.Services.AddScoped<IAiModelClient, MultiProviderAiModelClient>();
 // Đăng ký Singleton cho Redis Staging Provider để ConnectionMultiplexer dùng chung toàn ứng dụng, tránh socket exhaustion

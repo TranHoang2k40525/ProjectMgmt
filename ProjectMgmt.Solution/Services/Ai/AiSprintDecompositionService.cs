@@ -900,7 +900,7 @@ public class AiSprintDecompositionService : IAiSprintDecompositionService
 
                     if (!string.IsNullOrWhiteSpace(docJson))
                     {
-                        var snippet = docJson.Length > 2500 ? docJson[..2500] + "..." : docJson;
+                        var snippet = docJson.Length > 8000 ? docJson[..8000] + "..." : docJson;
                         specHubExcerpts.AppendLine($"--- Tài liệu Spec Hub: {doc.Name} ---");
                         specHubExcerpts.AppendLine(InputGuardrail.Sanitize(snippet).SanitizedText);
                     }
@@ -1223,7 +1223,7 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
             SystemInstruction = systemPrompt,
             Messages = BuildNativeConversationMessages(history, userPromptContent, maxPriorTurns: 6),
             Temperature = 0.2,
-            MaxTokens = 8192
+            MaxTokens = 65536
         };
 
         var responseContentBuilder = new System.Text.StringBuilder();
@@ -1409,7 +1409,8 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
             {
                 AiMessage.CreateUser(userPromptContent)
             },
-            Temperature = 0.3
+            Temperature = 0.3,
+            MaxTokens = 65536
         };
 
         var userTurn = new AiConversationTurnDto
@@ -1524,7 +1525,8 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
             {
                 AiMessage.CreateUser(userPromptContent)
             },
-            Temperature = 0.2
+            Temperature = 0.2,
+            MaxTokens = 16384
         };
 
         try
@@ -2262,7 +2264,7 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                 SystemInstruction = qaSystemInstruction,
                 Messages = BuildNativeConversationMessages(history, userContent.ToString().Trim(), maxPriorTurns: 6),
                 Temperature = 0.2,
-                MaxTokens = 2200
+                MaxTokens = 8192
             };
 
             var res = await _aiClient.GenerateAsync(qaPrompt, scope, ct);
