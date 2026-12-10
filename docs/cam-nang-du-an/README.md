@@ -8,6 +8,6 @@ Các tệp bản sao xuất cũ (`.docx/.pdf/.html/.txt` tháng 09/2026) và sơ
 |---|---|
 | [`Cam-nang-ky-thuat.md`](Cam-nang-ky-thuat.md) | Cẩm nang kiến trúc, nghiệp vụ tổng quan, không gian đa tổ chức, CSDL 73 bảng & vận hành |
 | [`BRD-Phan-Quyen-Va-Bao-Mat-Enterprise.md`](BRD-Phan-Quyen-Va-Bao-Mat-Enterprise.md) | Đặc tả nghiệp vụ phân quyền Scrum 5 tầng, quản trị đa tổ chức & quy chuẩn Zero-Secret-Leakage |
-| [`SRS-Quan-Ly-Sprint-Va-Kanban-Realtime.md`](SRS-Quan-Ly-Sprint-Va-Kanban-Realtime.md) | Đặc tả phần mềm Sprint Planning, Kanban O(1) SignalR Realtime, AI Agent, BWM-TOPSIS & OR-Tools CP-SAT |
-| [`../ai/CAM-NANG-TOAN-DIEN-MODULE-AI.md`](../ai/CAM-NANG-TOAN-DIEN-MODULE-AI.md) | Tài liệu tổng hợp duy nhất về Module AI 7 tầng, Hybrid RAG (`AiDocumentChunk` + Qdrant + OCR), 8 MCP Tools, BWM-TOPSIS & CP-SAT |
+| [`SRS-Quan-Ly-Sprint-Va-Kanban-Realtime.md`](SRS-Quan-Ly-Sprint-Va-Kanban-Realtime.md) | Đặc tả phần mềm Sprint Planning, Kanban O(1) SignalR Realtime, AI Agent, Ước lượng Story Point (LightGBM/KNN), BWM-TOPSIS (cha & việc con) & OR-Tools CP-SAT |
+| [`../ai/CAM-NANG-TOAN-DIEN-MODULE-AI.md`](../ai/CAM-NANG-TOAN-DIEN-MODULE-AI.md) | Tài liệu tổng hợp duy nhất về Module AI 7 tầng, Hybrid RAG (`AiDocumentChunk` + Qdrant + OCR), 8 MCP Tools, Ước lượng Story Point (LightGBM/KNN), BWM-TOPSIS & CP-SAT |
 | [`../api/Module-1-IdentityExperience-API.md`](../api/Module-1-IdentityExperience-API.md) | Hợp đồng API xác thực, RBAC, hồ sơ và thông báo |

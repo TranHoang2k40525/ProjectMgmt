@@ -15,6 +15,11 @@ export interface ProposedSubTaskDto {
   storyPoints?: number;
   storyPointMethod?: string | null;
   storyPointReason?: string | null;
+  rawBusinessValue?: number | null;
+  rawTimeCriticality?: number | null;
+  rawRiskReduction?: number | null;
+  topsisPriorityScore?: number | null;
+  topsisRank?: number | null;
   priority?: string;
   status?: string;
   description?: string;

@@ -8,15 +8,16 @@ Trung tâm tài liệu kỹ thuật chính thức của hệ thống **ProjectMg
 - [**CẨM NANG TOÀN DIỆN MODULE AI (Tài liệu Tổng hợp Duy nhất)**](file:///c:/Users/hoang/Downloads/ProjectMgmt/docs/ai/CAM-NANG-TOAN-DIEN-MODULE-AI.md)
 - [**Mục lục & Bảng tra cứu Mã nguồn AI (`docs/ai/README.md`)**](file:///c:/Users/hoang/Downloads/ProjectMgmt/docs/ai/README.md)
 
-### Danh mục 8 chuyên đề AI:
+### Danh mục 9 chuyên đề AI:
 1. [**Chuyên đề 1: Kiến trúc Tổng quan & Sơ đồ Use Case**](file:///c:/Users/hoang/Downloads/ProjectMgmt/docs/ai/01-kien-truc-tong-quan-va-use-case.md)
 2. [**Chuyên đề 2: Sơ đồ Tuần tự & Sơ đồ Hoạt động**](file:///c:/Users/hoang/Downloads/ProjectMgmt/docs/ai/02-so-do-tuan-tu-va-hoat-dong.md)
 3. [**Chuyên đề 3: Cơ chế Trí nhớ & Bộ nhớ đệm Phân tán Redis**](file:///c:/Users/hoang/Downloads/ProjectMgmt/docs/ai/03-co-che-tri-nho-redis-memory.md)
 4. [**Chuyên đề 4: Cơ chế RAG & Grounding với Spec Hub (MySQL Chunks + Qdrant + OCR)**](file:///c:/Users/hoang/Downloads/ProjectMgmt/docs/ai/04-rag-va-spec-hub-grounding.md)
 5. [**Chuyên đề 5: Kiến trúc MCP Server & Hệ thống 8 MCP Tools**](file:///c:/Users/hoang/Downloads/ProjectMgmt/docs/ai/05-mcp-server-va-tools.md)
 6. [**Chuyên đề 6: Cẩm nang Tra cứu & Trả lời Phản biện Chuyên sâu**](file:///c:/Users/hoang/Downloads/ProjectMgmt/docs/ai/06-huong-dan-tra-cuu-chung-minh-phan-bien.md)
-7. [**Chuyên đề 7: Bài toán Xếp hạng Ưu tiên Đa tiêu chí (Linear BWM + TOPSIS)**](file:///c:/Users/hoang/Downloads/ProjectMgmt/docs/ai/07-xep-hang-uu-tien-bwm-topsis.md)
+7. [**Chuyên đề 7: Bài toán Xếp hạng Ưu tiên Đa tiêu chí (Linear BWM + TOPSIS cho Cha & Việc con)**](file:///c:/Users/hoang/Downloads/ProjectMgmt/docs/ai/07-xep-hang-uu-tien-bwm-topsis.md)
 8. [**Chuyên đề 8: Bài toán Điều phối Nhân sự Tối ưu (Google OR-Tools CP-SAT)**](file:///c:/Users/hoang/Downloads/ProjectMgmt/docs/ai/08-dieu-phoi-nhan-su-cpsat.md)
+9. [**Chuyên đề 9: Bài toán Ước lượng Story Point (LightGBM + Weighted KNN + LLM Fallback)**](file:///c:/Users/hoang/Downloads/ProjectMgmt/docs/ai/09-uoc-luong-story-point-lightgbm-knn.md)
 
 ---
 

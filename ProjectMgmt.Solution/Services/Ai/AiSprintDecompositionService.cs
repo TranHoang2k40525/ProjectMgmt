@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using Planning.Application.Allocation;
 using Planning.Application.Prioritization;
 using Planning.Domain.Allocation;
+using Planning.Domain.Estimation;
 using Planning.Domain.Prioritization;
 using Planning.Infrastructure;
 using ProjectMgmt.Core.Ai;
@@ -1534,6 +1535,13 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                 var revisedTask = ParseSingleTask(result.Content, existingTask, activeConfig, projectDocsList, teamCapacities, safeFeedback);
                 var index = proposal.Tasks.IndexOf(existingTask);
                 proposal.Tasks[index] = revisedTask;
+
+                var otherTasksShell = new AiSprintProposalDto
+                {
+                    Tasks = proposal.Tasks.Where(t => !string.Equals(t.Id, revisedTask.Id, StringComparison.Ordinal)).ToList()
+                };
+                await ApplyStoryPointEstimationAsync(proposal, scope.ProjectId, otherTasksShell, cancellationToken);
+                await ApplyBwmTopsisPrioritizationAsync(proposal, scope.ProjectId, activeConfig, cancellationToken, onlyUpdateTaskId: revisedTask.Id);
                 return revisedTask;
             }
         }
@@ -1812,6 +1820,15 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                                         }
                                         subSp = (int)NormalizeFibonacciSp(subSp <= 0 ? 1m : subSp, maxSp: 5);
 
+                                        decimal? ParseSubOptionalFib(string key)
+                                        {
+                                            var node = sObj[key];
+                                            if (node == null) return null;
+                                            if (node.AsValue().TryGetValue<decimal>(out var dVal) && dVal > 0) return NormalizeFibonacciSp(dVal, maxSp: 13);
+                                            if (decimal.TryParse(node.ToString(), out var parsedDec) && parsedDec > 0) return NormalizeFibonacciSp(parsedDec, maxSp: 13);
+                                            return null;
+                                        }
+
                                         var subRawCites = ParseCitationArray(sObj["documentCitations"] ?? sObj["citations"]);
                                         var (subDocId, subNormCites) = subRawCites.Count > 0
                                             ? NormalizeSpecHubCitations(subRawCites, availableDocs, fallbackDocIndex: -1)
@@ -1830,6 +1847,9 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                                             Role = subRole,
                                             EstimatedHours = subHours,
                                             StoryPoints = subSp,
+                                            RawBusinessValue = ParseSubOptionalFib("rawBusinessValue"),
+                                            RawTimeCriticality = ParseSubOptionalFib("rawTimeCriticality"),
+                                            RawRiskReduction = ParseSubOptionalFib("rawRiskReduction"),
                                             Priority = activeConfig != null ? activeConfig.ResolvePriorityName(subRawPriority) : subRawPriority,
                                             Status = activeConfig != null ? activeConfig.ResolveStatusName(subRawStatus) : subRawStatus,
                                             AssigneeName = sObj["assigneeName"]?.GetValue<string>() ?? taskDto.AssigneeName,
@@ -3154,6 +3174,10 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                         }
                         if (sub.EstimatedHours <= 0m) sub.EstimatedHours = 4m;
 
+                        var subPriorityNorm = sub.TopsisPriorityScore.HasValue
+                            ? Math.Clamp(0.75 * sub.TopsisPriorityScore.Value + 0.25 * priorityNorm, 0.05, 1.0)
+                            : priorityNorm;
+
                         var unitId = $"{task.Id}::sub::{j}";
                         unitLookup[unitId] = (task, sub);
                         cpTasks.Add(new AllocationTaskInput(
@@ -3165,7 +3189,7 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                             ModuleName: task.EpicTitle,
                             RequiredSkills: InferRequiredSkills(sub.Role, sub.Title, sub.Description),
                             StoryPoints: (double)Math.Max(1m, sub.EstimatedHours),
-                            TopsisPriorityScore: priorityNorm));
+                            TopsisPriorityScore: subPriorityNorm));
                     }
                 }
                 else
@@ -3285,7 +3309,7 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                         task.AssigneeName = leadOwner.DisplayName;
                         task.AiRationale = AppendRationaleSegment(
                             task.AiRationale,
-                            $"Lý do chọn {leadOwner.DisplayName} (Lead/PM): điều phối tổng thể Story cha, các việc con được CP-SAT phân bổ theo chuyên môn (tải đỉnh nhóm {plan.MaxMemberLoadPercent}%).",
+                            $"Lý do chọn {leadOwner.DisplayName} (Lead/PM): điều phối tổng thể Story cha, các việc con được OR-Tools CP-SAT phân bổ theo chuyên môn (tải đỉnh nhóm {plan.MaxMemberLoadPercent}%).",
                             "CP-SAT");
                     }
                     else
@@ -3300,7 +3324,7 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                         task.AssigneeName = primaryOwner.DisplayName;
                         task.AiRationale = AppendRationaleSegment(
                             task.AiRationale,
-                            $"Lý do chọn {primaryOwner.DisplayName}: đảm nhận khối lượng giờ việc con lớn nhất trong Story (điều phối CP-SAT tải đỉnh nhóm {plan.MaxMemberLoadPercent}%).",
+                            $"Lý do chọn {primaryOwner.DisplayName}: đảm nhận khối lượng giờ việc con lớn nhất trong Story (điều phối OR-Tools CP-SAT, tải đỉnh nhóm {plan.MaxMemberLoadPercent}%).",
                             "CP-SAT");
                     }
                 }
@@ -3338,7 +3362,7 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
     private static string BuildCpSatSelectionReason(TaskAssignmentAudit audit, AllocationPlanResult plan)
     {
         var sb = new System.Text.StringBuilder();
-        sb.Append($"Lý do chọn {audit.AssignedUserName} (CP-SAT): khớp kỹ năng [{audit.RequiredSkillSummary}] ");
+        sb.Append($"Lý do chọn {audit.AssignedUserName} (OR-Tools CP-SAT): khớp kỹ năng [{audit.RequiredSkillSummary}] ");
         sb.Append($"(kỹ năng {audit.SkillMatchScore:F0}/100, tổng phù hợp {audit.FinalSuitabilityScore:F1}); ");
         sb.Append($"tải giờ {audit.UserHoursBefore}h → {audit.UserHoursAfter}h/{audit.UserMaxCapacity}h (tải đỉnh nhóm {plan.MaxMemberLoadPercent}%).");
         if (audit.ContextContinuityScore > 0 && !string.IsNullOrWhiteSpace(audit.ContextJustification))
@@ -3807,7 +3831,91 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
         try
         {
             var keep = previousProposal?.Tasks.Select(t => t.Id).ToHashSet(StringComparer.Ordinal);
+            var beforeParentSp = proposal.Tasks
+                .Where(t => keep?.Contains(t.Id) != true)
+                .ToDictionary(t => t.Id, t => t.StoryPoints, StringComparer.Ordinal);
+            var beforeSubSp = proposal.Tasks
+                .Where(t => keep?.Contains(t.Id) != true)
+                .SelectMany(t => t.Subtasks)
+                .ToDictionary(s => s.Id, s => s.StoryPoints, StringComparer.Ordinal);
+
             await _storyPointEstimation.ApplyToProposalAsync(proposal, projectId, keep, ct);
+
+            // Đồng bộ giờ ước lượng theo Story Point mới (nếu LightGBM/KNN thay đổi SP so với LLM) và cân đối SP cha-con ở tầng LLM fallback.
+            foreach (var task in proposal.Tasks)
+            {
+                if (keep?.Contains(task.Id) == true) continue;
+
+                var anySubHoursAdjusted = false;
+                foreach (var sub in task.Subtasks)
+                {
+                    if (!string.Equals(sub.StoryPointMethod, StoryPointMethods.LlmFallback, StringComparison.OrdinalIgnoreCase)
+                        && !string.IsNullOrWhiteSpace(sub.StoryPointMethod)
+                        && beforeSubSp.TryGetValue(sub.Id, out var prevSubSp)
+                        && prevSubSp > 0
+                        && sub.StoryPoints != prevSubSp)
+                    {
+                        var scaled = sub.EstimatedHours > 0m
+                            ? sub.EstimatedHours * ((decimal)sub.StoryPoints / prevSubSp)
+                            : EstimateNonLinearHoursFromSp(sub.StoryPoints);
+                        sub.EstimatedHours = Math.Clamp(Math.Round(scaled, 1), 1m, 40m);
+                        anySubHoursAdjusted = true;
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(sub.StoryPointMethod)
+                        && !string.Equals(sub.StoryPointMethod, StoryPointMethods.LlmFallback, StringComparison.OrdinalIgnoreCase)
+                        && !string.IsNullOrWhiteSpace(sub.StoryPointReason))
+                    {
+                        sub.AiRationale = AppendRationaleSegment(
+                            sub.AiRationale,
+                            $"[Ước lượng SP ({sub.StoryPointMethod}): {sub.StoryPointReason}]",
+                            "Ước lượng SP");
+                    }
+                }
+
+                if (task.Subtasks.Count > 0)
+                {
+                    if (anySubHoursAdjusted)
+                    {
+                        var subHoursSum = task.Subtasks.Sum(s => s.EstimatedHours);
+                        if (subHoursSum > 0m)
+                        {
+                            task.EstimatedHours = Math.Clamp(Math.Round(subHoursSum, 1), 1m, 120m);
+                            task.RemainingHours = task.EstimatedHours;
+                        }
+                    }
+
+                    if (string.Equals(task.StoryPointMethod, StoryPointMethods.LlmFallback, StringComparison.OrdinalIgnoreCase))
+                    {
+                        var subSpSum = task.Subtasks.Sum(s => s.StoryPoints);
+                        if (subSpSum > 0)
+                        {
+                            task.StoryPoints = NormalizeFibonacciSp(subSpSum, maxSp: 13);
+                        }
+                    }
+                }
+                else if (!string.IsNullOrWhiteSpace(task.StoryPointMethod)
+                    && !string.Equals(task.StoryPointMethod, StoryPointMethods.LlmFallback, StringComparison.OrdinalIgnoreCase)
+                    && beforeParentSp.TryGetValue(task.Id, out var prevParentSp)
+                    && task.StoryPoints != prevParentSp)
+                {
+                    task.EstimatedHours = EstimateNonLinearHoursFromSp(task.StoryPoints);
+                    task.RemainingHours = task.EstimatedHours;
+                }
+
+                if (!string.IsNullOrWhiteSpace(task.StoryPointMethod)
+                    && !string.Equals(task.StoryPointMethod, StoryPointMethods.LlmFallback, StringComparison.OrdinalIgnoreCase)
+                    && !string.IsNullOrWhiteSpace(task.StoryPointReason))
+                {
+                    task.AiRationale = AppendRationaleSegment(
+                        task.AiRationale,
+                        $"[Ước lượng SP ({task.StoryPointMethod}): {task.StoryPointReason}]",
+                        "Ước lượng SP");
+                }
+            }
+
+            proposal.TotalStoryPoints = proposal.Tasks.Sum(t => t.StoryPoints);
+            proposal.TotalEstimatedHours = proposal.Tasks.Sum(t => t.EstimatedHours);
         }
         catch (Exception ex)
         {
@@ -3819,7 +3927,8 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
         AiSprintProposalDto proposal,
         Guid projectId,
         ProjectActiveConfig? activeConfig,
-        CancellationToken ct)
+        CancellationToken ct,
+        string? onlyUpdateTaskId = null)
     {
         if (proposal.Tasks == null || proposal.Tasks.Count == 0) return;
 
@@ -3837,22 +3946,67 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
 
             var hasExplicitAny = proposal.Tasks.Any(t =>
                 t.RawBusinessValue.HasValue || t.RawTimeCriticality.HasValue || t.RawRiskReduction.HasValue);
+            var hasExplicitSubAny = proposal.Tasks.SelectMany(t => t.Subtasks).Any(s =>
+                s.RawBusinessValue.HasValue || s.RawTimeCriticality.HasValue || s.RawRiskReduction.HasValue);
 
             var inputs = new List<TopsisTaskInput>(proposal.Tasks.Count);
+            var subInputs = new List<TopsisTaskInput>();
+            var subLookup = new Dictionary<string, (ProposedTaskDto Parent, ProposedSubTaskDto Sub)>(StringComparer.OrdinalIgnoreCase);
+
             foreach (var t in proposal.Tasks)
             {
-                bool isUrgent = t.Priority.Equals("Urgent", StringComparison.OrdinalIgnoreCase)
-                    || t.Priority.Equals("Highest", StringComparison.OrdinalIgnoreCase)
-                    || t.Priority.Equals("Critical", StringComparison.OrdinalIgnoreCase);
-                bool isHigh = t.Priority.Equals("High", StringComparison.OrdinalIgnoreCase);
-                bool isLow = t.Priority.Equals("Low", StringComparison.OrdinalIgnoreCase)
-                    || t.Priority.Equals("Lowest", StringComparison.OrdinalIgnoreCase);
-                bool isRollover = t.Tags?.Any(tag => tag.Equals("Rollover", StringComparison.OrdinalIgnoreCase)) == true;
-                bool isBug = t.Type.Equals("Bug", StringComparison.OrdinalIgnoreCase);
+                bool isTargetTask = string.IsNullOrWhiteSpace(onlyUpdateTaskId)
+                    || string.Equals(t.Id, onlyUpdateTaskId, StringComparison.Ordinal);
 
-                t.RawBusinessValue ??= isUrgent ? 13m : isHigh ? 8m : isLow ? 3m : 5m;
-                t.RawTimeCriticality ??= (isUrgent || isRollover) ? 13m : isHigh ? 8m : isLow ? 2m : 5m;
-                t.RawRiskReduction ??= (isBug || isUrgent) ? 8m : isHigh ? 5m : 3m;
+                var (baseBv, baseTc, baseRr) = InferDefaultCriteria(t.Priority, t.Type, t.Tags);
+                bool parentHasExplicitAll = t.RawBusinessValue.HasValue && t.RawTimeCriticality.HasValue && t.RawRiskReduction.HasValue;
+
+                if (t.Subtasks.Count > 0)
+                {
+                    for (var sIdx = 0; sIdx < t.Subtasks.Count; sIdx++)
+                    {
+                        var s = t.Subtasks[sIdx];
+                        if (isTargetTask)
+                        {
+                            EnsureSubtaskCriteria(t, s, baseBv, baseTc, baseRr);
+                        }
+                        else
+                        {
+                            s.RawBusinessValue ??= baseBv;
+                            s.RawTimeCriticality ??= baseTc;
+                            s.RawRiskReduction ??= baseRr;
+                        }
+
+                        var subUnitId = $"{t.Id}::sub::{sIdx}";
+                        subLookup[subUnitId] = (t, s);
+                        subInputs.Add(new TopsisTaskInput(
+                            TaskId: subUnitId,
+                            IssueKey: s.Id,
+                            Title: s.Title,
+                            BusinessValue: (double)s.RawBusinessValue!.Value,
+                            TimeCriticality: (double)s.RawTimeCriticality!.Value,
+                            RiskReduction: (double)s.RawRiskReduction!.Value,
+                            StoryPoints: Math.Max(0.5, s.StoryPoints),
+                            CurrentPriority: s.Priority));
+                    }
+
+                    // Khi Story có việc con và LLM chưa chốt đủ cả 3 tiêu chí cha, tổng hợp độ cấp bách/rủi ro/giá trị từ tập việc con.
+                    if (isTargetTask && !parentHasExplicitAll)
+                    {
+                        var subMaxTc = t.Subtasks.Max(s => s.RawTimeCriticality ?? baseTc);
+                        var subMaxRr = t.Subtasks.Max(s => s.RawRiskReduction ?? baseRr);
+                        var subBlendedBv = NormalizeFibonacciSp(
+                            Math.Round((t.Subtasks.Average(s => s.RawBusinessValue ?? baseBv) + t.Subtasks.Max(s => s.RawBusinessValue ?? baseBv)) / 2m, 1),
+                            maxSp: 13);
+                        t.RawBusinessValue ??= subBlendedBv;
+                        t.RawTimeCriticality ??= subMaxTc;
+                        t.RawRiskReduction ??= subMaxRr;
+                    }
+                }
+
+                t.RawBusinessValue ??= baseBv;
+                t.RawTimeCriticality ??= baseTc;
+                t.RawRiskReduction ??= baseRr;
 
                 inputs.Add(new TopsisTaskInput(
                     TaskId: t.Id,
@@ -3868,8 +4022,45 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
             var ranked = _topsisRanker.Rank(inputs, weights);
             var byId = ranked.RankedTasks.ToDictionary(r => r.TaskId, StringComparer.OrdinalIgnoreCase);
 
+            Dictionary<string, TopsisRankedTaskResult>? subRankedById = null;
+            if (subInputs.Count > 0)
+            {
+                var subRanked = _topsisRanker.Rank(subInputs, weights);
+                subRankedById = subRanked.RankedTasks.ToDictionary(r => r.TaskId, StringComparer.OrdinalIgnoreCase);
+
+                foreach (var (subUnitId, pair) in subLookup)
+                {
+                    if (!subRankedById.TryGetValue(subUnitId, out var sr)) continue;
+                    if (!string.IsNullOrWhiteSpace(onlyUpdateTaskId) && !string.Equals(pair.Parent.Id, onlyUpdateTaskId, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    pair.Sub.TopsisPriorityScore = sr.TopsisScore;
+                    pair.Sub.TopsisRank = sr.Rank;
+
+                    bool parentIsRolloverBug = pair.Parent.Type.Equals("Bug", StringComparison.OrdinalIgnoreCase)
+                        && (pair.Parent.Tags?.Any(tag => tag.Equals("Rollover", StringComparison.OrdinalIgnoreCase)) ?? false);
+                    if ((hasExplicitSubAny || hasExplicitAny) && !parentIsRolloverBug)
+                    {
+                        pair.Sub.Priority = activeConfig != null
+                            ? activeConfig.ResolvePriorityName(sr.MappedPriorityLabel)
+                            : sr.MappedPriorityLabel;
+                    }
+
+                    pair.Sub.AiRationale = AppendRationaleSegment(
+                        pair.Sub.AiRationale,
+                        $"Xếp hạng ưu tiên BWM-TOPSIS (việc con): Hạng #{sr.Rank}, điểm C*={sr.TopsisScore:F2} (BV={pair.Sub.RawBusinessValue:0.#}, TC={pair.Sub.RawTimeCriticality:0.#}, RR={pair.Sub.RawRiskReduction:0.#}, SP={pair.Sub.StoryPoints}) → {pair.Sub.Priority}.",
+                        "BWM-TOPSIS");
+                }
+            }
+
             foreach (var t in proposal.Tasks)
             {
+                if (!string.IsNullOrWhiteSpace(onlyUpdateTaskId) && !string.Equals(t.Id, onlyUpdateTaskId, StringComparison.Ordinal))
+                {
+                    continue;
+                }
                 if (!byId.TryGetValue(t.Id, out var r)) continue;
                 t.TopsisPriorityScore = r.TopsisScore;
                 t.TopsisRank = r.Rank;
@@ -3883,13 +4074,14 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                         : r.MappedPriorityLabel;
                 }
 
+                var subNote = t.Subtasks.Count > 0 ? $" (đồng bộ cùng {t.Subtasks.Count} việc con)" : string.Empty;
                 t.AiRationale = AppendRationaleSegment(
                     t.AiRationale,
-                    $"Xếp hạng ưu tiên BWM-TOPSIS: Hạng #{r.Rank}, điểm C*={r.TopsisScore:F2} (BV={t.RawBusinessValue:0.#}, TC={t.RawTimeCriticality:0.#}, RR={t.RawRiskReduction:0.#}, SP={t.StoryPoints:0.#}) → {t.Priority}.",
+                    $"Xếp hạng ưu tiên BWM-TOPSIS: Hạng #{r.Rank}, điểm C*={r.TopsisScore:F2} (BV={t.RawBusinessValue:0.#}, TC={t.RawTimeCriticality:0.#}, RR={t.RawRiskReduction:0.#}, SP={t.StoryPoints:0.#}) → {t.Priority}{subNote}.",
                     "BWM-TOPSIS");
             }
 
-            if (hasExplicitAny && proposal.Tasks.Count > 1)
+            if (string.IsNullOrWhiteSpace(onlyUpdateTaskId) && hasExplicitAny && proposal.Tasks.Count > 1)
             {
                 proposal.Tasks = proposal.Tasks
                     .OrderBy(t => t.TopsisRank ?? int.MaxValue)
@@ -3903,5 +4095,76 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
         {
             _logger.LogWarning(ex, "[AiSprintDecomposition] Không thể áp dụng xếp hạng BWM+TOPSIS cho đề xuất");
         }
+    }
+
+    private static (decimal BV, decimal TC, decimal RR) InferDefaultCriteria(string? priority, string? type, List<string>? tags)
+    {
+        var p = priority ?? string.Empty;
+        bool isUrgent = p.Equals("Urgent", StringComparison.OrdinalIgnoreCase)
+            || p.Equals("Highest", StringComparison.OrdinalIgnoreCase)
+            || p.Equals("Critical", StringComparison.OrdinalIgnoreCase);
+        bool isHigh = p.Equals("High", StringComparison.OrdinalIgnoreCase);
+        bool isLow = p.Equals("Low", StringComparison.OrdinalIgnoreCase)
+            || p.Equals("Lowest", StringComparison.OrdinalIgnoreCase);
+        bool isRollover = tags?.Any(tag => tag.Equals("Rollover", StringComparison.OrdinalIgnoreCase)) == true;
+        bool isBug = string.Equals(type, "Bug", StringComparison.OrdinalIgnoreCase);
+
+        return (
+            BV: isUrgent ? 13m : isHigh ? 8m : isLow ? 3m : 5m,
+            TC: (isUrgent || isRollover) ? 13m : isHigh ? 8m : isLow ? 2m : 5m,
+            RR: (isBug || isUrgent) ? 8m : isHigh ? 5m : 3m
+        );
+    }
+
+    private static void EnsureSubtaskCriteria(ProposedTaskDto parent, ProposedSubTaskDto sub, decimal parentBv, decimal parentTc, decimal parentRr)
+    {
+        var (subBv, subTc, subRr) = InferDefaultCriteria(sub.Priority, parent.Type, parent.Tags);
+        var combined = $"{sub.Role} {sub.Title} {sub.Description}";
+        bool isCoreOrPrereq = string.Equals(sub.Role, "Backend", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(sub.Role, "DevOps", StringComparison.OrdinalIgnoreCase)
+            || combined.Contains("api", StringComparison.OrdinalIgnoreCase)
+            || combined.Contains("auth", StringComparison.OrdinalIgnoreCase)
+            || combined.Contains("bảo mật", StringComparison.OrdinalIgnoreCase)
+            || combined.Contains("csdl", StringComparison.OrdinalIgnoreCase)
+            || combined.Contains("database", StringComparison.OrdinalIgnoreCase)
+            || combined.Contains("mcp", StringComparison.OrdinalIgnoreCase);
+        bool isQa = string.Equals(sub.Role, "QA", StringComparison.OrdinalIgnoreCase);
+
+        static decimal StepUpFib(decimal v) => v switch
+        {
+            <= 1m => 2m,
+            <= 2m => 3m,
+            <= 3m => 5m,
+            <= 5m => 8m,
+            _ => 13m
+        };
+
+        static decimal StepDownFib(decimal v) => v switch
+        {
+            >= 13m => 8m,
+            >= 8m => 5m,
+            >= 5m => 3m,
+            >= 3m => 2m,
+            _ => 1m
+        };
+
+        var bv = Math.Min(13m, Math.Max(subBv, StepDownFib(parentBv)));
+        var tc = Math.Min(13m, Math.Max(subTc, StepDownFib(parentTc)));
+        var rr = Math.Min(13m, Math.Max(subRr, StepDownFib(parentRr)));
+
+        if (isCoreOrPrereq)
+        {
+            tc = Math.Max(tc, StepUpFib(subTc));
+            rr = Math.Max(rr, StepUpFib(subRr));
+        }
+        else if (isQa)
+        {
+            bv = Math.Min(bv, StepDownFib(bv));
+            rr = Math.Max(rr, StepUpFib(subRr));
+        }
+
+        sub.RawBusinessValue ??= NormalizeFibonacciSp(bv, maxSp: 13);
+        sub.RawTimeCriticality ??= NormalizeFibonacciSp(tc, maxSp: 13);
+        sub.RawRiskReduction ??= NormalizeFibonacciSp(rr, maxSp: 13);
     }
 }

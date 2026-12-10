@@ -17,7 +17,7 @@ Tài liệu được thiết kế theo tiêu chí **"Đọc một lần - Nắm 
 
 ## 2. Bản đồ Cấu trúc Tài liệu (Documentation Index)
 
-Bộ tài liệu được tổ chức thành 8 chuyên đề chuyên sâu + 1 phần tổng quan điều hướng, liền mạch và có liên kết chéo:
+Bộ tài liệu được tổ chức thành 9 chuyên đề chuyên sâu + 1 phần tổng quan điều hướng, liền mạch và có liên kết chéo:
 
 ```mermaid
 flowchart TD
@@ -29,6 +29,7 @@ flowchart TD
     Index --> D6["Chuyên đề 6: Cẩm nang Tra cứu & Trả lời Phản biện Chuyên sâu"]
     Index --> D7["Chuyên đề 7: Xếp hạng Ưu tiên Đa tiêu chí"]
     Index --> D8["Chuyên đề 8: Điều phối Nhân sự Tối ưu CP-SAT"]
+    Index --> D9["Chuyên đề 9: Ước lượng Story Point LightGBM & Weighted KNN"]
 ```
 
 ### Danh mục các chuyên đề chi tiết:
@@ -83,9 +84,9 @@ flowchart TD
    - Chấm điểm phù hợp có kiểm chứng (`MatchedTaskId` chống ảo giác ngữ cảnh + TF-IDF Cosine kỹ năng + điểm ưu tiên $P_i$ từ BWM-TOPSIS).
    - Bộ kiểm chứng chuẩn Giải tay 5×3 ($Z^* = 29325, L_{\max}^* = 100, \sum W = 343.25$), đối chứng vượt trội Greedy Tham lam và nhật ký phản chứng Counterfactual Audit Log lưu nháp Redis trước khi commit MySQL.
 
-9. [**Chuyên đề 9: Bài toán Ước lượng Story Point (LightGBM → Weighted KNN → LLM)**](./09-uoc-luong-story-point.md)
-   - Bộ định tuyến lai 3 tầng theo số task Done của dự án: N ≥ 200 dùng LightGBM (ML.NET, nhãn ln(SP), 9 đặc trưng gồm KnnPrior TF-IDF); 20 ≤ N và cosine ≥ 0.60 (hiệu chỉnh trên benchmark 16 dự án Jira) dùng Weighted KNN $\hat{y} = \sum s_k^2 y_k / \sum s_k^2$; còn lại giữ số LLM đề xuất; làm tròn về Fibonacci.
-   - Chạy trong đường ống **Trợ Lý AI** trước BWM-TOPSIS và CP-SAT; bài giải tay chuẩn (cosine 0.7413 / 0.6961 / 0.1302, $\hat{y} = 4.0457 \Rightarrow 5$ SP) đối chiếu được qua API sandbox và unit test.
+9. [**Chuyên đề 9: Bài toán Ước lượng Story Point (LightGBM → Weighted KNN → LLM)**](./09-uoc-luong-story-point-lightgbm-knn.md)
+   - Bộ định tuyến lai 3 tầng theo số task Done của dự án (riêng biệt cho task chính và việc con): N ≥ 200 dùng LightGBM (ML.NET, nhãn ln(SP), 9 đặc trưng gồm KnnPrior TF-IDF); 20 ≤ N và cosine ≥ 0.60 (hiệu chỉnh trên benchmark 16 dự án Jira) dùng Weighted KNN $\hat{y} = \sum s_k^2 y_k / \sum s_k^2$; còn lại giữ số LLM đề xuất; làm tròn về Fibonacci `{1, 2, 3, 5, 8, 13}`.
+   - Chạy trong đường ống **Trợ Lý AI** (kể cả khi làm lại 1 task) trước BWM-TOPSIS và CP-SAT, tự động đồng bộ giờ ước tính khi mô hình ML thay đổi SP; bài giải tay chuẩn đối chiếu được qua API sandbox và unit test.
 
 ---
 

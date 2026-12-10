@@ -118,10 +118,10 @@ Khi Story Points của `T1` bị ước lượng lệch từ `3` lên `5` và `T
 
 ## 5. Tích hợp Toàn diện Trong Hệ thống
 
-### 5.1. Tích hợp Trợ Lý AI Phân rã Sprint
-- Prompt phân rã Sprint hướng dẫn mô hình AI sinh thêm 3 trường số Fibonacci thô (`rawBusinessValue`, `rawTimeCriticality`, `rawRiskReduction`) cho từng công việc đề xuất (hoặc nội suy hợp lý theo `Priority`, `Type`, nhãn `Rollover` nếu thiếu).
-- Đường ống đề xuất tự động nạp cấu hình BWM hiện hành của dự án, chấm điểm TOPSIS, gán `TopsisPriorityScore` và `TopsisRank`, đồng bộ lại nhãn mức ưu tiên theo cấu hình dự án thực tế (bảo toàn mức khẩn cấp cho Bug quá hạn kế thừa từ Sprint cũ) và sắp xếp bảng đề xuất theo thứ tự ưu tiên TOPSIS.
-- Giao diện Bảng đề xuất AI hiển thị huy hiệu `BWM CR` trên thanh chỉ số Sprint và huy hiệu `#rank · điểm P_i` ngay tại cột độ ưu tiên từng dòng việc.
+### 5.1. Tích hợp Trợ Lý AI Phân rã Sprint (Công việc Cha & Việc con)
+- Prompt phân rã Sprint hướng dẫn mô hình AI sinh thêm 3 trường số Fibonacci thô (`rawBusinessValue`, `rawTimeCriticality`, `rawRiskReduction`) cho từng công việc cha lẫn việc con (`subtasks`) — hoặc tự nội suy dựa trên `Priority`, `Type`, nhãn `Rollover` và vai trò kỹ thuật cốt lõi (`Backend`/`DevOps`/`QA`) nếu thiếu.
+- Khi Story cha có các việc con và chưa chốt đủ cả 3 tiêu chí cha, hệ thống tổng hợp mức cấp bách/rủi ro/giá trị từ tập việc con (cực đại cho `TimeCriticality` & `RiskReduction`, trung bình kết hợp cực đại cho `BusinessValue`), đồng thời chạy TOPSIS trên **tập việc con toàn Sprint** theo đúng bộ trọng số BWM để gán `TopsisPriorityScore` và `TopsisRank` riêng cho từng việc con trước khi truyền sang OR-Tools CP-SAT (`0.75 * P_con + 0.25 * P_cha`).
+- Giao diện Bảng đề xuất AI hiển thị huy hiệu `BWM CR` trên thanh chỉ số Sprint, huy hiệu `#rank · điểm P_i` ở cột độ ưu tiên của **cả công việc cha lẫn từng việc con**, và ghi rõ phân tích BWM-TOPSIS vào `Lý do đề xuất AI & Lý do lựa chọn` trong ngăn kéo chi tiết.
 
 ### 5.2. Lưu trữ Bền vững & Phân quyền RBAC
 - Hệ thống tự động khởi tạo và quản lý 2 bảng cấu hình trong MySQL:

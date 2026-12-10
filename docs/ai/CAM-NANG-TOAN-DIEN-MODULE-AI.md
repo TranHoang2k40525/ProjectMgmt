@@ -16,6 +16,7 @@
 7. [Phần VII: Cẩm nang Tra cứu & Bộ câu hỏi Trả lời Phản biện Bảo vệ Chuyên sâu](#phan-vii-cam-nang-tra-cuu-va-bo-cau-hoi-tra-loi-phan-bien-bao-ve-chuyen-sau)
 8. [Phần VIII: Chuyên đề 7 - Bài toán Xếp hạng Ưu tiên Đa tiêu chí (BWM + TOPSIS)](#phan-viii-chuyen-de-7-bai-toan-xep-hang-uu-tien-da-tieu-chi-bwm-topsis)
 9. [Phần IX: Chuyên đề 8 - Bài toán Điều phối Nhân sự Tối ưu Sprint (OR-Tools CP-SAT)](#phan-ix-chuyen-de-8-bai-toan-dieu-phoi-nhan-su-toi-uu-sprint-or-tools-cp-sat)
+10. [Phần X: Chuyên đề 9 - Bài toán Ước lượng Story Point (LightGBM → Weighted KNN → LLM)](#phan-x-chuyen-de-9-bai-toan-uoc-luong-story-point-lightgbm-weighted-knn-llm)
 
 ---
 
@@ -43,7 +44,7 @@ Tài liệu được thiết kế theo tiêu chí **"Đọc một lần - Nắm 
 
 ## 2. Bản đồ Cấu trúc Tài liệu (Documentation Index)
 
-Bộ tài liệu được tổ chức thành 8 chuyên đề chuyên sâu + 1 phần tổng quan điều hướng, liền mạch và có liên kết chéo:
+Bộ tài liệu được tổ chức thành 9 chuyên đề chuyên sâu + 1 phần tổng quan điều hướng, liền mạch và có liên kết chéo:
 
 ```mermaid
 flowchart TD
@@ -55,6 +56,7 @@ flowchart TD
     Index --> D6["Chuyên đề 6: Cẩm nang Tra cứu & Trả lời Phản biện Chuyên sâu"]
     Index --> D7["Chuyên đề 7: Xếp hạng Ưu tiên Đa tiêu chí"]
     Index --> D8["Chuyên đề 8: Điều phối Nhân sự Tối ưu CP-SAT"]
+    Index --> D9["Chuyên đề 9: Ước lượng Story Point LightGBM & Weighted KNN"]
 ```
 
 ### Danh mục các chuyên đề chi tiết:
@@ -106,9 +108,9 @@ flowchart TD
    - Mô hình Vận trù học (Operations Research) sử dụng `Google.OrTools.Sat` giải tối ưu toàn cục biến nhị phân $x_{i,j} \in \{0, 1\}$, cân bằng tải đỉnh Min-Max $L_{\max}$ với 0% vi phạm ràng buộc cứng.
    - Chấm điểm phù hợp có kiểm chứng (`MatchedTaskId` chống ảo giác ngữ cảnh + Skill Cosine + điểm ưu tiên $P_i$ TOPSIS), nhật ký phản chứng Counterfactual Audit Log và lưu nháp Redis trước khi commit MySQL.
 
-9. [**Chuyên đề 9: Bài toán Ước lượng Story Point (LightGBM → Weighted KNN → LLM)**](./09-uoc-luong-story-point.md)
-   - Bộ định tuyến lai 3 tầng theo số task Done của dự án: N ≥ 200 dùng LightGBM (ML.NET, nhãn ln(SP), 9 đặc trưng gồm KnnPrior TF-IDF); 20 ≤ N và cosine ≥ 0.60 (hiệu chỉnh trên benchmark 16 dự án Jira) dùng Weighted KNN $\hat{y} = \sum s_k^2 y_k / \sum s_k^2$; còn lại giữ số LLM đề xuất; làm tròn về Fibonacci.
-   - Chạy trong đường ống **Trợ Lý AI** trước BWM-TOPSIS và CP-SAT; bài giải tay chuẩn (cosine 0.7413 / 0.6961 / 0.1302, $\hat{y} = 4.0457 \Rightarrow 5$ SP) đối chiếu được qua API sandbox và unit test.
+9. [**Chuyên đề 9: Bài toán Ước lượng Story Point (LightGBM → Weighted KNN → LLM)**](./09-uoc-luong-story-point-lightgbm-knn.md)
+   - Bộ định tuyến lai 3 tầng theo số task Done của dự án (tách riêng thang đo task chính và việc con): N ≥ 200 dùng LightGBM (ML.NET, nhãn ln(SP), 9 đặc trưng gồm KnnPrior TF-IDF); 20 ≤ N và cosine ≥ 0.60 (hiệu chỉnh trên benchmark 16 dự án Jira) dùng Weighted KNN $\hat{y} = \sum s_k^2 y_k / \sum s_k^2$; còn lại giữ số LLM đề xuất; làm tròn về Fibonacci `{1, 2, 3, 5, 8, 13}`.
+   - Chạy trong đường ống **Trợ Lý AI** (kể cả khi làm lại 1 task) trước BWM-TOPSIS và CP-SAT, tự động đồng bộ giờ ước tính khi mô hình ML thay đổi SP; bài giải tay chuẩn (cosine 0.7413 / 0.6961 / 0.1302, $\hat{y} = 4.0457 \Rightarrow 5$ SP) đối chiếu được qua API sandbox và unit test.
 
 ---
 
@@ -1965,9 +1967,9 @@ flowchart TD
 
 ## 3. Tích hợp End-to-End vào Trợ Lý AI, Backlog & Bảo mật RBAC
 
-- **Tích hợp AI Agent**: Prompt phân rã Sprint yêu cầu sinh `rawBusinessValue`, `rawTimeCriticality`, `rawRiskReduction` theo thang Fibonacci; dịch vụ phân rã tự động nạp trọng số BWM dự án, chấm điểm TOPSIS, sắp xếp thứ tự đề xuất và hiển thị `BWM CR` cùng `#rank · P_i` trong Bảng đề xuất AI.
-- **Lưu trữ & Áp dụng DB có kiểm soát RBAC**: Hai bảng `ProjectBwmConfig` và `IssuePriorityCriteria` trong MySQL lưu bền vững cấu hình và tiêu chí từng issue; `PUT /api/projects/{id}/prioritization/config` yêu cầu `backlog.rank || project.settings.manage || sprint.create`; `POST /api/projects/{id}/prioritization/apply` bắt buộc `backlog.rank && issue.update` và cập nhật cả `PriorityId` lẫn thứ tự kéo-thả `Position` (`1000m` step).
-- **Thực thi Tự động trong Trợ Lý AI**: Toàn bộ thuật toán BWM-TOPSIS được gọi tự động sau bước phân rã của Trợ Lý AI (`ApplyBwmTopsisPrioritizationAsync`) để gán `TopsisPriorityScore` ($P_i$) và `TopsisRank` trước khi đưa sang OR-Tools CP-SAT; nút kích hoạt thủ công trên thanh công cụ Backlog đã gỡ bỏ khỏi giao diện người dùng.
+- **Tích hợp AI Agent (Công việc Cha & Việc con):** Prompt phân rã Sprint yêu cầu sinh `rawBusinessValue`, `rawTimeCriticality`, `rawRiskReduction` theo thang Fibonacci cho cả công việc cha lẫn việc con (`subtasks`) hoặc tự nội suy theo ưu tiên và vai trò kỹ thuật; khi Story cha có việc con và thiếu tiêu chí cha, hệ thống tổng hợp từ các việc con trước khi chấm TOPSIS cho tập công việc cha và đồng thời chấm TOPSIS riêng cho tập việc con toàn Sprint (`TopsisPriorityScore`, `TopsisRank`), hiển thị `BWM CR` và `#rank · P_i` trên cả dòng việc cha lẫn việc con.
+- **Lưu trữ & Áp dụng DB có kiểm soát RBAC:** Hai bảng `ProjectBwmConfig` và `IssuePriorityCriteria` trong MySQL lưu bền vững cấu hình và tiêu chí từng issue; `PUT /api/projects/{id}/prioritization/config` yêu cầu `backlog.rank || project.settings.manage || sprint.create`; `POST /api/projects/{id}/prioritization/apply` bắt buộc `backlog.rank && issue.update` và cập nhật cả `PriorityId` lẫn thứ tự kéo-thả `Position` (`1000m` step).
+- **Thực thi Tự động trong Trợ Lý AI:** Toàn bộ thuật toán BWM-TOPSIS được gọi tự động sau bước ước lượng Story Point của Trợ Lý AI (`ApplyBwmTopsisPrioritizationAsync`) để gán `TopsisPriorityScore` ($P_i$) và `TopsisRank` cho từng công việc cha và việc con trước khi đưa sang OR-Tools CP-SAT (`0.75 * P_con + 0.25 * P_cha`); nút kích hoạt thủ công trên thanh công cụ Backlog đã gỡ bỏ khỏi giao diện người dùng.
 
 ---
 
@@ -2014,8 +2016,35 @@ flowchart TD
 
 - **Chống ảo giác LLM & Bảo vệ Viewer (`VerifyAndNormalizeRubric` + `ApplyCpSatTeamAllocation`):** Nếu bật chấm ngữ cảnh bằng Gemini cho dữ liệu dự án thật, mọi `MatchedTaskId` do LLM sinh ra đều bị đối chiếu với lịch sử 10 việc gần nhất của nhân sự đó; ID bịa lập tức bị ép về `0` điểm ngữ cảnh. Khi Trợ Lý AI điều phối nhóm chỉ có `Viewer`, hệ thống giữ trạng thái chưa phân công và phát cảnh báo `proposal.Warnings` minh bạch (bao gồm cả khi phải nới lỏng ràng buộc mềm do thiếu quỹ giờ/kỹ năng).
 - **Nhật ký Phản chứng Counterfactual:** Mỗi dòng phân công kèm Top-2 `RunnerUps` giải thích rõ lý do loại từng ứng viên khác (thiếu kỹ năng, vượt quỹ giờ, vượt số việc tối đa $K_{\max}$, hay bị hoán đổi tối ưu toàn cục để cứu việc sau).
-- **Giải trình trực tiếp trên Ngăn kéo Modal Trợ Lý AI (Cha & Việc con):** Ngăn kéo chi tiết công việc cha và ngăn kéo `Việc con phụ trợ` trong Modal Trợ Lý AI đều hiển thị khối **Lý do đề xuất AI & Lý do lựa chọn** (nêu rõ căn cứ tách việc, thứ hạng/điểm $C^*$ BWM-TOPSIS ở công việc cha, và điểm kỹ năng, biến động quỹ giờ, tải đỉnh $L_{\max}$ cùng đối chứng ứng viên tiếp theo từ CP-SAT ở từng việc con); dữ liệu lưu trữ khi áp dụng vào Sprint/Backlog vẫn giữ nguyên như cũ.
+- **Giải trình trực tiếp trên Ngăn kéo Modal Trợ Lý AI (Cha & Việc con) & Trọng số Việc con CP-SAT:** Trong đường ống Trợ Lý AI, từng việc con truyền điểm ưu tiên BWM-TOPSIS riêng (`0.75 × P_con + 0.25 × P_cha`) vào CP-SAT thay vì dùng chung một điểm cha. Ngăn kéo chi tiết công việc cha và ngăn kéo `Việc con phụ trợ` trong Modal Trợ Lý AI đều hiển thị khối **Lý do đề xuất AI & Lý do lựa chọn** (nêu rõ căn cứ tách việc, tầng ước lượng Story Point, thứ hạng/điểm $C^*$ BWM-TOPSIS, và điểm kỹ năng, biến động quỹ giờ, tải đỉnh $L_{\max}$ cùng đối chứng ứng viên tiếp theo từ CP-SAT); dữ liệu lưu trữ khi áp dụng vào Sprint/Backlog vẫn giữ nguyên như cũ.
 - **An toàn 2 pha Redis $\rightarrow$ MySQL & RBAC:** `POST solve` nháp kế hoạch vào Redis với tiền tố `alloc_{Guid}` (TTL 2 giờ); `POST apply` kiểm tra đồng thời `issue.assign` và `issue.update`, khóa không cho commit mẫu demo giải tay, chống commit lặp (`409 Conflict`), cho phép điều phối viên chỉnh tay người nhận + ghi lý do (`Overridden`) và ghi đầy đủ vào `AiAssignmentRun` (`Strategy = "Hybrid"`), `AiAssignmentCandidate`, `AiAssignmentDecision`, `IssueAssignmentHistory` và `ActivityLog`.
+
+---
+
+# Phần X: CHUYÊN ĐỀ 9: BÀI TOÁN ƯỚC LƯỢNG STORY POINT (LIGHTGBM → WEIGHTED KNN → LLM)
+
+---
+
+## 1. Bộ định tuyến Lai 3 Tầng & Tách Biệt Kho Lịch sử Cha – Con
+
+Để khắc phục tính bất định của LLM khi chấm Story Point (chạy lại ra số khác, dễ bị đánh lừa bởi mô tả dài và không học thước đo riêng của đội ngũ), hệ thống triển khai bộ ước lượng lai 3 tầng nằm **giữa** bước bóc tách công việc và hai bước xếp hạng BWM-TOPSIS / điều phối CP-SAT (chi tiết đầy đủ tại [`09-uoc-luong-story-point-lightgbm-knn.md`](./09-uoc-luong-story-point-lightgbm-knn.md)):
+
+```mermaid
+flowchart LR
+    DECOMP["Bộ Bóc tách Đề xuất AI\n(Công việc Cha & Việc con)"] --> HIST["Bộ Nạp Lịch sử Hoàn thành Theo Dự án\n(Tách riêng Công việc Chính và Việc con)"]
+    HIST --> ROUTER{"Bộ Định tuyến Ngưỡng Dữ liệu"}
+    ROUTER -- "Đủ từ 200 việc trở lên" --> LGB["Mô hình Học máy Tăng cường Gradient\n(Hồi quy 9 đặc trưng trên thang log)"]
+    ROUTER -- "Từ 20 việc và độ tương đồng đạt ngưỡng" --> KNN["Thuật toán Láng giềng Trọng số TF-IDF\n(Trung bình trọng số bình phương tương đồng)"]
+    ROUTER -- "Chưa đủ dữ liệu lịch sử" --> LLM["Dự phòng Số Đề xuất Gốc\n(Giữ ước lượng ban đầu hoặc mặc định)"]
+    LGB --> SNAP["Chuẩn hóa Fibonacci & Đồng bộ Giờ Ước tính"]
+    KNN --> SNAP
+    LLM --> SNAP
+    SNAP --> TOPSIS["Bộ Xếp hạng Ưu tiên BWM-TOPSIS\n(Cha & Việc con)"]
+    TOPSIS --> CPSAT["Bộ Điều phối Nhân sự Tối ưu CP-SAT"]
+```
+
+- **Quy chuẩn chuẩn hóa Fibonacci & Đồng bộ Giờ:** Kết quả liên tục $\hat{y}$ được làm tròn về tập `{1, 2, 3, 5, 8, 13}` (cách đều lấy số lớn hơn). Khi LightGBM hoặc Weighted KNN cập nhật lại Story Point khác với ước lượng ban đầu, hệ thống tự động tỷ lệ hóa lại giờ ước tính của việc con/công việc độc lập và cộng dồn tổng giờ công việc cha; ở tầng `LlmFallback`, Story Point của công việc cha có việc con được đồng bộ khớp tổng SP việc con.
+- **Nhật ký minh bạch trên giao diện:** Nhãn tầng `GBM` / `KNN` / `AI` kèm tooltip giải thích hiển thị trên cả **bảng đề xuất** lẫn **ngăn kéo chi tiết** công việc cha/việc con; riêng API `/api/projects/{projectId}/estimation/sandbox` hỗ trợ đối chiếu bài giải tay TF-IDF Weighted KNN ($\hat{y} = 4.0457 \Rightarrow 5$ SP) và benchmark trên 16 dự án Jira (LightGBM nhãn $\ln(\text{SP})$ đạt MAE `2.42`, ngưỡng cosine tối ưu `0.60`).
 
 ---
 
@@ -2073,5 +2102,8 @@ flowchart TD
 | **Bộ Giải Tối Ưu Tổ Hợp CP-SAT** | `CpSatSprintAllocationSolver` (tích hợp tự động trong `AiSprintDecompositionService`) | [`CpSatSprintAllocationSolver.cs`](../../ProjectMgmt.Modules.Planning/Application/Allocation/CpSatSprintAllocationSolver.cs) |
 | **Dịch Vụ & API Điều Phối Nhân Sự** | `SprintAllocationService` & `SprintAllocationController` | [`SprintAllocationController.cs`](../../ProjectMgmt.Solution/Controllers/SprintAllocationController.cs) |
 | **Kiểm Thử Đơn Vị & Tích Hợp CP-SAT** | `CpSatSprintAllocationTests` & `AiDecompositionAndRegenerationMatrixTests` | [`CpSatSprintAllocationTests.cs`](../../ProjectMgmt.Tests/Services/CpSatSprintAllocationTests.cs) |
+| **Hợp đồng & Bộ Ước lượng Story Point** | `EstimationContracts`, `TfIdfIndex`, `HybridStoryPointEstimator`, `LightGbmStoryPointModel` | [`HybridStoryPointEstimator.cs`](../../ProjectMgmt.Modules.Planning/Application/Estimation/HybridStoryPointEstimator.cs) |
+| **Dịch Vụ & API Ước lượng Story Point** | `StoryPointEstimationService` & `StoryPointEstimationController` | [`StoryPointEstimationController.cs`](../../ProjectMgmt.Solution/Controllers/StoryPointEstimationController.cs) |
+| **Kiểm Thử Ước lượng Story Point** | `StoryPointEstimationTests` | [`StoryPointEstimationTests.cs`](../../ProjectMgmt.Tests/Services/StoryPointEstimationTests.cs) |
 | **API Quản Trị Dataset & Làm Sạch AI** | `AiDataController` (`api/ai-data/*`, bảo vệ quyền `ai.dataset.manage`) | [`AiDataController.cs`](file:///c:/Users/hoang/Downloads/ProjectMgmt/ProjectMgmt.Solution/Controllers/AiDataController.cs) |
 | **Bộ Đọc SSE Client Chuẩn Hóa** | `readSseJsonEvents` (`sse-events.ts`) | [`sse-events.ts`](file:///c:/Users/hoang/Downloads/ProjectMgmt/frontend/projectmgmt-web/src/app/core/http/sse-events.ts) |

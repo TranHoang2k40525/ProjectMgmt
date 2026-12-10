@@ -981,18 +981,25 @@
                 </div>
 
                 <!-- Subtask Priority Pill -->
-                <div class="cell-priority" (click)="cycleSubtaskPriority(sub, $event)">
+                <div class="cell-priority flex flex-col items-start gap-0.5" (click)="cycleSubtaskPriority(sub, $event)">
                   <span class="priority-badge"
                     [class.prio-high]="['high', 'highest', 'urgent', 'blocker', 'critical'].includes((sub.priority || '').toLowerCase())"
                     [class.prio-low]="['low', 'lowest', 'minor'].includes((sub.priority || '').toLowerCase())"
                     title="Nhấn để đổi độ ưu tiên việc con">
                     {{ sub.priority || defaultPriorityName() }}
                   </span>
+                  @if (sub.topsisRank && sub.topsisPriorityScore !== undefined && sub.topsisPriorityScore !== null) {
+                  <span
+                    class="inline-flex items-center px-1.5 py-0 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-mono font-semibold leading-tight"
+                    [title]="'Xếp hạng TOPSIS việc con #' + sub.topsisRank + ' | Chỉ số P_i = ' + (sub.topsisPriorityScore | number:'1.4-4')">
+                    #{{ sub.topsisRank }} · {{ sub.topsisPriorityScore | number:'1.2-2' }}
+                  </span>
+                  }
                 </div>
 
                 <!-- Subtask Story Points -->
                 <div class="cell-sp" (click)="$event.stopPropagation()">
-                  <input type="number" min="0" max="10" class="sp-number-box" data-testid="ai-subtask-sp-input"
+                  <input type="number" min="0" max="13" class="sp-number-box" data-testid="ai-subtask-sp-input"
                     [(ngModel)]="sub.storyPoints" (ngModelChange)="sub.storyPointMethod = null; onTaskFieldChanged()" (blur)="persistProposalEdits()"
                     aria-label="Story Points việc con" />
                   <span class="material-symbols-outlined sp-card-icon" aria-hidden="true">style</span>
@@ -1226,9 +1233,18 @@
         </label>
 
         <label class="meta-field">
-          <span>STORY POINTS</span>
+          <span class="inline-flex items-center gap-1.5">
+            <span>STORY POINTS</span>
+            @if (detailTask.storyPointMethod) {
+            <span
+              class="inline-flex items-center px-1 py-0 rounded bg-sky-50 text-sky-700 border border-sky-200 text-[10px] font-mono font-semibold leading-tight"
+              [title]="detailTask.storyPointReason || detailTask.storyPointMethod">
+              {{ storyPointMethodLabel(detailTask.storyPointMethod) }}
+            </span>
+            }
+          </span>
           <input type="number" min="0" max="100" data-testid="drawer-story-points" [(ngModel)]="detailTask.storyPoints"
-            (ngModelChange)="onTaskFieldChanged()" />
+            (ngModelChange)="detailTask.storyPointMethod = null; onTaskFieldChanged()" />
         </label>
 
         <label class="meta-field">
@@ -1510,7 +1526,16 @@
         </label>
 
         <label class="meta-field">
-          <span>ĐỘ ƯU TIÊN</span>
+          <span class="inline-flex items-center gap-1.5">
+            <span>ĐỘ ƯU TIÊN</span>
+            @if (subDetail.subtask.topsisRank && subDetail.subtask.topsisPriorityScore !== undefined && subDetail.subtask.topsisPriorityScore !== null) {
+            <span
+              class="inline-flex items-center px-1 py-0 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-mono font-semibold leading-tight"
+              [title]="'Xếp hạng TOPSIS việc con #' + subDetail.subtask.topsisRank + ' | Chỉ số P_i = ' + (subDetail.subtask.topsisPriorityScore | number:'1.4-4')">
+              #{{ subDetail.subtask.topsisRank }} · {{ subDetail.subtask.topsisPriorityScore | number:'1.2-2' }}
+            </span>
+            }
+          </span>
           <select [(ngModel)]="subDetail.subtask.priority" (ngModelChange)="onTaskFieldChanged()">
             @if (subDetail.subtask.priority && !availablePriorities().includes(subDetail.subtask.priority)) {
             <option [value]="subDetail.subtask.priority">{{ subDetail.subtask.priority }}</option>
@@ -1543,9 +1568,18 @@
         </label>
 
         <label class="meta-field">
-          <span>STORY POINTS</span>
-          <input type="number" min="0" max="10" [(ngModel)]="subDetail.subtask.storyPoints"
-            (ngModelChange)="onTaskFieldChanged()" />
+          <span class="inline-flex items-center gap-1.5">
+            <span>STORY POINTS</span>
+            @if (subDetail.subtask.storyPointMethod) {
+            <span
+              class="inline-flex items-center px-1 py-0 rounded bg-sky-50 text-sky-700 border border-sky-200 text-[10px] font-mono font-semibold leading-tight"
+              [title]="subDetail.subtask.storyPointReason || subDetail.subtask.storyPointMethod">
+              {{ storyPointMethodLabel(subDetail.subtask.storyPointMethod) }}
+            </span>
+            }
+          </span>
+          <input type="number" min="0" max="13" [(ngModel)]="subDetail.subtask.storyPoints"
+            (ngModelChange)="subDetail.subtask.storyPointMethod = null; onTaskFieldChanged()" />
         </label>
 
         <label class="meta-field">

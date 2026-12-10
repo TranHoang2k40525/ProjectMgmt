@@ -5,8 +5,10 @@ using DeliveryIntelligence.Infrastructure;
 using IdentityExperience.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Planning.Application.Estimation;
 using Planning.Application.Prioritization;
 using Planning.Domain.Entities;
+using Planning.Domain.Estimation;
 using Planning.Domain.Prioritization;
 using Planning.Infrastructure;
 using Planning.Infrastructure.Services;
@@ -18,6 +20,7 @@ using ProjectMgmt.Solution.Dtos.Ai;
 using ProjectMgmt.Solution.McpServers;
 using ProjectMgmt.Solution.Services.Ai;
 using Xunit;
+using Issue = DeliveryIntelligence.Domain.Entities.Issue;
 
 public class BwmTopsisPrioritizationTests
 {
@@ -391,6 +394,153 @@ public class BwmTopsisPrioritizationTests
 
         Assert.Equal("Refactor log hệ thống cũ", proposal.Tasks[3].Title);
         Assert.Equal(4, proposal.Tasks[3].TopsisRank);
+    }
+
+    [Fact]
+    public async Task AiSprintDecompositionPipeline_RanksSubtasksWithBwmTopsisAndSyncsStoryPointHours()
+    {
+        var suffix = Guid.NewGuid().ToString("N");
+        await using var planningDb = new PipelinePlanningDbContext(
+            new DbContextOptionsBuilder<PlanningDbContext>().UseInMemoryDatabase($"BwmSub_P_{suffix}").Options);
+        await using var deliveryDb = new PipelineDeliveryDbContext(
+            new DbContextOptionsBuilder<DeliveryIntelligenceDbContext>().UseInMemoryDatabase($"BwmSub_D_{suffix}").Options);
+        await using var identityDb = new PipelineIdentityDbContext(
+            new DbContextOptionsBuilder<IdentityExperienceDbContext>().UseInMemoryDatabase($"BwmSub_I_{suffix}").Options);
+
+        var orgId = Guid.NewGuid();
+        var projectId = Guid.NewGuid();
+        var actorId = Guid.NewGuid();
+        var doneId = Guid.NewGuid();
+        var todoId = Guid.NewGuid();
+        var storyTypeId = Guid.NewGuid();
+        var subTypeId = Guid.NewGuid();
+
+        planningDb.Projects.Add(new Project { Id = projectId, OrgId = orgId, Name = "Dự án Subtask TOPSIS", ProjectKey = "SUB", LeadUserId = actorId });
+        planningDb.IssueTypes.AddRange(
+            new IssueType { Id = storyTypeId, ProjectId = projectId, Name = "Story", OrderIndex = 1 },
+            new IssueType { Id = subTypeId, ProjectId = projectId, Name = "Sub-task", IsSubtask = true, OrderIndex = 2 });
+        planningDb.WorkflowStatuses.AddRange(
+            new WorkflowStatus { Id = todoId, ProjectId = projectId, Name = "To Do", Category = "ToDo", IsInitial = true, OrderIndex = 1 },
+            new WorkflowStatus { Id = doneId, ProjectId = projectId, Name = "Done", Category = "Done", IsDone = true, OrderIndex = 2 });
+        planningDb.Priorities.AddRange(
+            new Priority { Id = Guid.NewGuid(), ProjectId = projectId, Name = "Highest", Level = 1, ColorHex = "#DC2626" },
+            new Priority { Id = Guid.NewGuid(), ProjectId = projectId, Name = "High", Level = 2, ColorHex = "#F59E0B" },
+            new Priority { Id = Guid.NewGuid(), ProjectId = projectId, Name = "Medium", Level = 3, ColorHex = "#3B82F6" },
+            new Priority { Id = Guid.NewGuid(), ProjectId = projectId, Name = "Low", Level = 4, ColorHex = "#64748B" });
+        await planningDb.SaveChangesAsync();
+
+        // 20 Story hoàn thành (5 SP) và 20 Subtask hoàn thành (3 SP) để kích hoạt WeightedKNN thật cho cả cha lẫn con
+        int num = 0;
+        for (int i = 1; i <= 20; i++)
+        {
+            deliveryDb.Issues.Add(new Issue
+            {
+                Id = Guid.NewGuid(),
+                ProjectId = projectId,
+                IssueNumber = ++num,
+                StatusId = doneId,
+                IssueTypeId = storyTypeId,
+                ReporterId = actorId,
+                Title = $"Xây dựng phân hệ xác thực JWT lần {i}",
+                Description = "Xác thực bảo mật",
+                StoryPoints = 5,
+                IsDeleted = false,
+                CreatedAt = DateTime.UtcNow
+            });
+            deliveryDb.Issues.Add(new Issue
+            {
+                Id = Guid.NewGuid(),
+                ProjectId = projectId,
+                IssueNumber = ++num,
+                StatusId = doneId,
+                IssueTypeId = subTypeId,
+                ReporterId = actorId,
+                Title = $"Xây dựng API xác thực JWT phần {i}",
+                Description = "API JWT",
+                StoryPoints = 3,
+                IsDeleted = false,
+                CreatedAt = DateTime.UtcNow
+            });
+        }
+        await deliveryDb.SaveChangesAsync();
+
+        var aiClient = new StubAiClient(JsonSerializer.Serialize(new
+        {
+            assistantReply = "Đã phân rã Story kèm 3 việc con kỹ thuật.",
+            recommendedTarget = "sprint",
+            sprintGoal = "Triển khai xác thực JWT",
+            tasks = new[]
+            {
+                new
+                {
+                    id = "story_auth",
+                    title = "Xây dựng phân hệ xác thực JWT",
+                    description = "Xác thực bảo mật",
+                    type = "Story",
+                    priority = "High",
+                    storyPoints = 13,
+                    estimatedHours = 12,
+                    subtasks = new[]
+                    {
+                        new { id = "sub_be", title = "Xây dựng API xác thực JWT", role = "Backend", estimatedHours = 4, storyPoints = 1, priority = "Highest", rawBusinessValue = 13, rawTimeCriticality = 13, rawRiskReduction = 8, description = "API JWT" },
+                        new { id = "sub_fe", title = "Thiết kế giao diện đăng nhập", role = "Frontend", estimatedHours = 4, storyPoints = 2, priority = "Medium", rawBusinessValue = 5, rawTimeCriticality = 5, rawRiskReduction = 3, description = "Form UI" },
+                        new { id = "sub_qa", title = "Viết test case kiểm thử cơ bản", role = "QA", estimatedHours = 4, storyPoints = 2, priority = "Low", rawBusinessValue = 3, rawTimeCriticality = 2, rawRiskReduction = 3, description = "QA Smoke" }
+                    }
+                }
+            }
+        }));
+
+        var spService = new StoryPointEstimationService(deliveryDb, planningDb, new HybridStoryPointEstimator());
+        var service = new AiSprintDecompositionService(
+            aiClient,
+            new StubVectorSearch(),
+            new StubTraceService(),
+            planningDb,
+            new SpecHubTools(planningDb, new StubSpecStorage(), NullLogger<SpecHubTools>.Instance),
+            new BacklogTools(deliveryDb, planningDb),
+            new SprintTools(planningDb, deliveryDb),
+            new TeamTools(planningDb, identityDb),
+            new PromptTemplateService(NullLogger<PromptTemplateService>.Instance),
+            NullLogger<AiSprintDecompositionService>.Instance,
+            _bwmSolver,
+            _topsisRanker,
+            prioritizationService: null,
+            cpSatSolver: null,
+            storyPointEstimation: spService);
+
+        AiSprintProposalDto? proposal = null;
+        await service.ExecutePipelineAsync(
+            sessionId: $"bwm_sub_{suffix}",
+            scope: new ProjectScopeContext(orgId, projectId, actorId),
+            targetSprintId: null,
+            extractedDocumentContent: "Đặc tả JWT",
+            userPrompt: "Lập kế hoạch xác thực JWT",
+            onStepProgress: (_, _, _, _, _) => Task.CompletedTask,
+            onToolCall: (_, _, _, _) => Task.CompletedTask,
+            onThoughtDelta: _ => Task.CompletedTask,
+            onProposalReady: p => { proposal = p; return Task.CompletedTask; });
+
+        Assert.NotNull(proposal);
+        var story = Assert.Single(proposal!.Tasks);
+        // 1. Story Point cha & việc con được hiệu chỉnh bằng WeightedKNN và đồng bộ giờ ước tính
+        Assert.Equal((5m, StoryPointMethods.WeightedKnn), (story.StoryPoints, story.StoryPointMethod));
+        var be = Assert.Single(story.Subtasks, s => s.Id == "sub_be");
+        var fe = Assert.Single(story.Subtasks, s => s.Id == "sub_fe");
+        var qa = Assert.Single(story.Subtasks, s => s.Id == "sub_qa");
+        Assert.Equal((3, StoryPointMethods.WeightedKnn), (be.StoryPoints, be.StoryPointMethod));
+        Assert.True(be.EstimatedHours > 4m); // Tăng tương ứng từ 1 SP -> 3 SP
+        Assert.Equal(story.Subtasks.Sum(s => s.EstimatedHours), story.EstimatedHours);
+
+        // 2. BWM-TOPSIS tính cho cả việc con và tổng hợp tiêu chí lên Story cha
+        Assert.NotNull(be.TopsisPriorityScore);
+        Assert.NotNull(fe.TopsisPriorityScore);
+        Assert.NotNull(qa.TopsisPriorityScore);
+        Assert.Equal(1, be.TopsisRank);
+        Assert.True(be.TopsisPriorityScore > fe.TopsisPriorityScore);
+        Assert.True(fe.TopsisPriorityScore > qa.TopsisPriorityScore);
+        Assert.Equal(13m, story.RawTimeCriticality); // Tổng hợp Max từ việc con sub_be
+        Assert.Contains("BWM-TOPSIS", be.AiRationale);
+        Assert.Contains("Ước lượng SP", be.AiRationale);
     }
 
     private sealed class PipelinePlanningDbContext(DbContextOptions<PlanningDbContext> options) : PlanningDbContext(options) { }

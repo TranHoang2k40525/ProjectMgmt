@@ -156,6 +156,11 @@ public sealed class ProposedSubTaskDto
     public int StoryPoints { get; set; } = 1;
     public string? StoryPointMethod { get; set; }
     public string? StoryPointReason { get; set; }
+    public decimal? RawBusinessValue { get; set; }
+    public decimal? RawTimeCriticality { get; set; }
+    public decimal? RawRiskReduction { get; set; }
+    public double? TopsisPriorityScore { get; set; }
+    public int? TopsisRank { get; set; }
     public string Priority { get; set; } = "Medium";
     public string Status { get; set; } = "To Do";
     public string Description { get; set; } = string.Empty;

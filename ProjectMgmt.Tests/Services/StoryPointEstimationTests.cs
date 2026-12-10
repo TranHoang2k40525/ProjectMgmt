@@ -16,7 +16,7 @@ public class StoryPointEstimationTests
 {
     private readonly HybridStoryPointEstimator _estimator = new();
 
-    // Bộ số giải tay trong docs/ai/09-uoc-luong-story-point.md (mục 5).
+    // Bộ số giải tay trong docs/ai/09-uoc-luong-story-point-lightgbm-knn.md (mục 5).
     private static readonly StoryPointHistoryItem[] HandHistory =
     [
         History("H1", "Đăng nhập bằng email", 3),

@@ -859,7 +859,7 @@ public class AiAgentController : ControllerBase
                         sub.Title = cleanSubTitle.Length > 500 ? cleanSubTitle[..500] : cleanSubTitle;
                         sub.Description = InputGuardrail.StripUnsafeHtmlOrScript(sub.Description);
                         sub.AiRationale = InputGuardrail.StripUnsafeHtmlOrScript(sub.AiRationale);
-                        sub.StoryPoints = Math.Clamp(sub.StoryPoints <= 0 ? 1 : sub.StoryPoints, 1, 5);
+                        sub.StoryPoints = Math.Clamp(sub.StoryPoints <= 0 ? 1 : sub.StoryPoints, 1, 13);
                         sub.EstimatedHours = Math.Clamp(sub.EstimatedHours <= 0 ? 4m : sub.EstimatedHours, 0.5m, 80m);
                         sub.AcceptanceCriteria = (sub.AcceptanceCriteria ?? [])
                             .Select(InputGuardrail.StripUnsafeHtmlOrScript)

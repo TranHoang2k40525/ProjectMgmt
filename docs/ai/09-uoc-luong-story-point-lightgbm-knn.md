@@ -42,7 +42,7 @@ flowchart LR
 | `StoryPointEstimationService` | Đọc task đã xong từ MySQL, gắn kết quả vào đề xuất AI | `ProjectMgmt.Solution/Services/Ai/StoryPointEstimationService.cs` |
 | `AiSprintDecompositionService.ApplyStoryPointEstimationAsync` | Chạy **trước** TOPSIS và CP-SAT trong đường ống Trợ Lý AI | `ProjectMgmt.Solution/Services/Ai/AiSprintDecompositionService.cs` |
 | `StoryPointEstimationController` | API `status`, `story-points`, `sandbox` | `ProjectMgmt.Solution/Controllers/StoryPointEstimationController.cs` |
-| Nhãn `GBM` / `KNN` / `AI` cạnh ô SP | Hiển thị phương pháp, rê chuột để xem lý do | `frontend/.../ai-decompose-modal/ai-decompose-modal.html` |
+| Nhãn `GBM` / `KNN` / `AI` cạnh ô SP | Hiển thị phương pháp ở cả bảng đề xuất và ngăn kéo chi tiết (cha/việc con), rê chuột để xem lý do | `frontend/.../ai-decompose-modal/ai-decompose-modal.html` |
 
 **Dữ liệu học (lịch sử):** các task của **cùng dự án** thỏa đủ các điều kiện sau. Lấy tối đa 1.000 task gần nhất.
 - Trạng thái thuộc nhóm hoàn thành (`IsDone` hoặc `Category = Done`).
@@ -52,7 +52,9 @@ flowchart LR
 
 **Việc con** được ước lượng riêng, dùng một kho lịch sử chỉ gồm các việc con đã xong của dự án (loại việc có `IsSubtask` hoặc tên chứa "Sub-task"). Lý do: việc con có thang điểm nhỏ hơn hẳn task chính. Kho này đã toàn là việc con nên khi tìm láng giềng không lọc theo loại việc nữa.
 
-**Khi người dùng tinh chỉnh (refine):** task đã có từ lượt trước giữ nguyên SP, vì người dùng có thể đã sửa tay. Chỉ task mới sinh mới được ước lượng. Nếu người dùng tự sửa ô SP trên giao diện thì nhãn phương pháp bị xóa.
+**Đồng bộ giờ ước tính & luồng tinh chỉnh (`refine` / sửa 1 task):**
+- Khi LightGBM hoặc Weighted KNN điều chỉnh Story Point khác với ước lượng ban đầu của LLM, hệ thống tự động tỷ lệ hóa lại `EstimatedHours` của việc con (tối đa 40h/việc con) hoặc quy đổi phi tuyến cho việc độc lập, rồi cộng dồn lại tổng giờ của công việc cha và toàn Sprint trước khi chạy TOPSIS và CP-SAT. Ở tầng `LlmFallback`, SP công việc cha có việc con cũng được đồng bộ theo tổng SP việc con (làm tròn Fibonacci).
+- Khi người dùng tinh chỉnh toàn đề xuất hoặc làm lại riêng 1 task (`RegenerateSingleTaskAsync`), task mới hoặc task vừa làm lại được chạy ước lượng Story Point và cập nhật lại điểm BWM-TOPSIS tương ứng trong khi vẫn giữ nguyên SP của các task khác không đổi. Nếu người dùng tự sửa ô SP trên giao diện thì nhãn phương pháp (`GBM`/`KNN`/`AI`) bị xóa.
 
 ## 3. Công thức
 
