@@ -1345,10 +1345,10 @@
       </div>
 
       <!-- MCP Document Citations & AI Rationale -->
-      <div class="drawer-section drawer-rationale-card">
+      <div class="drawer-section drawer-rationale-card" data-testid="drawer-task-rationale">
         <div class="section-label">
-          <span class="material-symbols-outlined" aria-hidden="true">menu_book</span>
-          <strong>Trích dẫn Tài liệu MCP &amp; Lập luận Phân bổ</strong>
+          <span class="material-symbols-outlined" aria-hidden="true">psychology</span>
+          <strong>Lý do đề xuất AI &amp; Lý do lựa chọn</strong>
         </div>
         @if (detailTask.aiRationale) {
         <p class="rationale-text">{{ detailTask.aiRationale }}</p>
@@ -1591,6 +1591,22 @@
           <p class="ac-empty-hint">Chưa có tiêu chí nghiệm thu riêng cho việc con này.</p>
           }
         </div>
+      </div>
+
+      <!-- Subtask AI Rationale & Selection Reason (Preview only in AI Modal) -->
+      <div class="drawer-section drawer-rationale-card" data-testid="drawer-subtask-rationale">
+        <div class="section-label">
+          <span class="material-symbols-outlined" aria-hidden="true">psychology</span>
+          <strong>Lý do đề xuất AI &amp; Lý do lựa chọn</strong>
+        </div>
+        @if (subDetail.subtask.aiRationale) {
+        <p class="rationale-text">{{ subDetail.subtask.aiRationale }}</p>
+        } @else if (subDetail.parentTask.aiRationale) {
+        <p class="rationale-text rationale-inherited">Kế thừa từ công việc cha:
+{{ subDetail.parentTask.aiRationale }}</p>
+        } @else {
+        <p class="ac-empty-hint">Chưa có ghi nhận lý do lựa chọn cho việc con này.</p>
+        }
       </div>
     </div>
   </aside>

@@ -54,7 +54,8 @@ Chỉ đạo tái cấu trúc cho Agent:
           "priority": "High",
           "assigneeName": "Họ và tên thành viên",
           "description": "Mô tả việc con",
-          "acceptanceCriteria": ["Tiêu chí"]
+          "acceptanceCriteria": ["Tiêu chí"],
+          "aiRationale": "Lý do tách việc con và căn cứ chọn người phụ trách"
         }
       ]
     }

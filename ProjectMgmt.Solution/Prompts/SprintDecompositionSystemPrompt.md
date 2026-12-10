@@ -112,7 +112,8 @@ BỘ QUY TẮC BẮT BUỘC (SCRUM MASTER AGENT RULES):
             "Tiêu chí hoàn thành việc con 1",
             "Tiêu chí hoàn thành việc con 2"
           ],
-          "documentCitations": ["DacTaHeThong.docx - Mục 2.1: Thiết kế API thực tế"]
+          "documentCitations": ["DacTaHeThong.docx - Mục 2.1: Thiết kế API thực tế"],
+          "aiRationale": "Lý do tách việc con này và căn cứ chọn người phụ trách theo chuyên môn."
         }
       ]
     }

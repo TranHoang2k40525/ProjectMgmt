@@ -1822,11 +1822,12 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                                             subNormCites = taskDto.DocumentCitations.ToList();
                                         }
 
+                                        var subRole = SafeText(sObj["role"]?.GetValue<string>(), "Backend");
                                         var subDto = new ProposedSubTaskDto
                                         {
                                             Id = sObj["id"]?.GetValue<string>() ?? $"{taskDto.Id}_{subIdx}",
                                             Title = subTitle,
-                                            Role = SafeText(sObj["role"]?.GetValue<string>(), "Backend"),
+                                            Role = subRole,
                                             EstimatedHours = subHours,
                                             StoryPoints = subSp,
                                             Priority = activeConfig != null ? activeConfig.ResolvePriorityName(subRawPriority) : subRawPriority,
@@ -1834,7 +1835,8 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                                             AssigneeName = sObj["assigneeName"]?.GetValue<string>() ?? taskDto.AssigneeName,
                                             Description = SafeText(sObj["description"]?.GetValue<string>(), $"Triển khai {subTitle} theo đặc tả kỹ thuật."),
                                             DocumentId = subDocId,
-                                            DocumentCitations = subNormCites
+                                            DocumentCitations = subNormCites,
+                                            AiRationale = SafeText(sObj["aiRationale"]?.GetValue<string>(), $"Phân tách bước thực thi {subRole} ({subHours:0.#}h) thuộc '{taskDto.Title}'.")
                                         };
 
                                         var subAcNode = sObj["acceptanceCriteria"];
@@ -1849,18 +1851,19 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
 
                                         taskDto.Subtasks.Add(subDto);
                                     }
-                                    else if (sElem != null)
+                                        else if (sElem != null)
                                     {
                                         // Trường hợp LLM trả về mảng chuỗi string["Bước 1", "Bước 2"]
                                         var strTitle = sElem.GetValue<string>()?.Trim();
                                         if (!string.IsNullOrEmpty(strTitle))
                                         {
+                                            var strRole = strTitle.Contains("UI", StringComparison.OrdinalIgnoreCase) || strTitle.Contains("Giao diện", StringComparison.OrdinalIgnoreCase) || strTitle.Contains("Component", StringComparison.OrdinalIgnoreCase) ? "Frontend"
+                                                 : strTitle.Contains("Test", StringComparison.OrdinalIgnoreCase) || strTitle.Contains("Kiểm thử", StringComparison.OrdinalIgnoreCase) ? "QA" : "Backend";
                                             taskDto.Subtasks.Add(new ProposedSubTaskDto
                                             {
                                                 Id = $"{taskDto.Id}_{subIdx}",
                                                 Title = strTitle,
-                                                Role = strTitle.Contains("UI", StringComparison.OrdinalIgnoreCase) || strTitle.Contains("Giao diện", StringComparison.OrdinalIgnoreCase) || strTitle.Contains("Component", StringComparison.OrdinalIgnoreCase) ? "Frontend"
-                                                     : strTitle.Contains("Test", StringComparison.OrdinalIgnoreCase) || strTitle.Contains("Kiểm thử", StringComparison.OrdinalIgnoreCase) ? "QA" : "Backend",
+                                                Role = strRole,
                                                 EstimatedHours = 4,
                                                 StoryPoints = 1,
                                                 Priority = taskDto.Priority,
@@ -1869,6 +1872,7 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                                                 AssigneeName = taskDto.AssigneeName,
                                                 DocumentId = taskDto.DocumentId,
                                                 DocumentCitations = taskDto.DocumentCitations.ToList(),
+                                                AiRationale = $"Phân tách bước thực thi {strRole} (4h) thuộc '{taskDto.Title}'.",
                                                 AcceptanceCriteria = new List<string> { $"Nghiệm thu hoàn tất '{strTitle}'" }
                                             });
                                         }
@@ -3231,15 +3235,21 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                     continue;
                 }
 
+                var selectionReason = BuildCpSatSelectionReason(audit, plan);
                 if (target.Sub != null)
                 {
                     target.Sub.AssigneeUserId = assignedMember.UserId;
                     target.Sub.AssigneeName = assignedMember.DisplayName;
+                    var subBase = string.IsNullOrWhiteSpace(target.Sub.AiRationale)
+                        ? $"Phân tách bước thực thi {target.Sub.Role} ({target.Sub.EstimatedHours:0.#}h) thuộc '{target.Parent.Title}'."
+                        : target.Sub.AiRationale;
+                    target.Sub.AiRationale = AppendRationaleSegment(subBase, selectionReason, "CP-SAT");
                 }
                 else
                 {
                     target.Parent.AssigneeUserId = assignedMember.UserId;
                     target.Parent.AssigneeName = assignedMember.DisplayName;
+                    target.Parent.AiRationale = AppendRationaleSegment(target.Parent.AiRationale, selectionReason, "CP-SAT");
                 }
             }
 
@@ -3255,6 +3265,13 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                             var fallbackSubMember = MatchMemberByRole(sub.Role, members, null);
                             sub.AssigneeUserId = fallbackSubMember.UserId;
                             sub.AssigneeName = fallbackSubMember.DisplayName;
+                            var subBase = string.IsNullOrWhiteSpace(sub.AiRationale)
+                                ? $"Phân tách bước thực thi {sub.Role} ({sub.EstimatedHours:0.#}h) thuộc '{task.Title}'."
+                                : sub.AiRationale;
+                            sub.AiRationale = AppendRationaleSegment(
+                                subBase,
+                                $"Lý do chọn {fallbackSubMember.DisplayName} (dự phòng vai trò): khớp chuyên môn {sub.Role} khi bộ giải CP-SAT chạm giới hạn quỹ giờ hoặc kỹ năng.",
+                                "dự phòng vai trò");
                         }
                     }
 
@@ -3266,6 +3283,10 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                     {
                         task.AssigneeUserId = leadOwner.UserId;
                         task.AssigneeName = leadOwner.DisplayName;
+                        task.AiRationale = AppendRationaleSegment(
+                            task.AiRationale,
+                            $"Lý do chọn {leadOwner.DisplayName} (Lead/PM): điều phối tổng thể Story cha, các việc con được CP-SAT phân bổ theo chuyên môn (tải đỉnh nhóm {plan.MaxMemberLoadPercent}%).",
+                            "CP-SAT");
                     }
                     else
                     {
@@ -3277,6 +3298,10 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                             .FirstOrDefault() ?? members[0];
                         task.AssigneeUserId = primaryOwner.UserId;
                         task.AssigneeName = primaryOwner.DisplayName;
+                        task.AiRationale = AppendRationaleSegment(
+                            task.AiRationale,
+                            $"Lý do chọn {primaryOwner.DisplayName}: đảm nhận khối lượng giờ việc con lớn nhất trong Story (điều phối CP-SAT tải đỉnh nhóm {plan.MaxMemberLoadPercent}%).",
+                            "CP-SAT");
                     }
                 }
                 else if (task.AssigneeUserId == null || task.AssigneeUserId == Guid.Empty)
@@ -3285,12 +3310,19 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                     task.AssigneeUserId = matched.UserId;
                     task.AssigneeName = matched.DisplayName;
                     fallbackSet.Add(matched.UserId);
+                    task.AiRationale = AppendRationaleSegment(
+                        task.AiRationale,
+                        $"Lý do chọn {matched.DisplayName} (dự phòng vai trò): phù hợp kỹ năng nhất khi bộ giải CP-SAT không đủ quỹ giờ khả dụng.",
+                        "dự phòng vai trò");
                 }
 
                 if (plan.IsSuccess && !string.IsNullOrWhiteSpace(task.AiRationale) &&
                     !task.AiRationale.Contains("CP-SAT", StringComparison.OrdinalIgnoreCase))
                 {
-                    task.AiRationale = $"{task.AiRationale} [Điều phối OR-Tools CP-SAT: tải đỉnh nhóm {plan.MaxMemberLoadPercent}%]";
+                    task.AiRationale = AppendRationaleSegment(
+                        task.AiRationale,
+                        $"[Điều phối OR-Tools CP-SAT: tải đỉnh nhóm {plan.MaxMemberLoadPercent}%]",
+                        "CP-SAT");
                 }
             }
 
@@ -3301,6 +3333,32 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
         {
             _logger.LogWarning(ex, "[AiSprintDecomposition] Không thể chạy OR-Tools CP-SAT phân công nhân sự");
         }
+    }
+
+    private static string BuildCpSatSelectionReason(TaskAssignmentAudit audit, AllocationPlanResult plan)
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.Append($"Lý do chọn {audit.AssignedUserName} (CP-SAT): khớp kỹ năng [{audit.RequiredSkillSummary}] ");
+        sb.Append($"(kỹ năng {audit.SkillMatchScore:F0}/100, tổng phù hợp {audit.FinalSuitabilityScore:F1}); ");
+        sb.Append($"tải giờ {audit.UserHoursBefore}h → {audit.UserHoursAfter}h/{audit.UserMaxCapacity}h (tải đỉnh nhóm {plan.MaxMemberLoadPercent}%).");
+        if (audit.ContextContinuityScore > 0 && !string.IsNullOrWhiteSpace(audit.ContextJustification))
+        {
+            sb.Append($" Liên tục ngữ cảnh ({audit.ContextContinuityScore}/100): {audit.ContextJustification}.");
+        }
+        if (audit.RunnerUps.Count > 0)
+        {
+            var topRunner = audit.RunnerUps[0];
+            sb.Append($" Đối chứng {topRunner.UserName} ({topRunner.SuitabilityScore:F1}): {topRunner.RejectionReason}");
+        }
+        return sb.ToString();
+    }
+
+    private static string AppendRationaleSegment(string? baseRationale, string segment, string dedupeMarker)
+    {
+        var cleanBase = baseRationale?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(segment)) return cleanBase;
+        if (cleanBase.Contains(dedupeMarker, StringComparison.OrdinalIgnoreCase)) return cleanBase;
+        return string.IsNullOrWhiteSpace(cleanBase) ? segment : $"{cleanBase}\n{segment}";
     }
 
     private static string InferRoleFromText(string text, int indexFallback)
@@ -3712,6 +3770,7 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                     var (sDocId, sCites) = NormalizeSpecHubCitations(sub.DocumentCitations, availableDocs, fallbackDocIndex: -1);
                     sub.DocumentId = sDocId ?? parsed.DocumentId;
                     sub.DocumentCitations = sCites.Count > 0 ? sCites : parsed.DocumentCitations.ToList();
+                    sub.AiRationale = SafeText(sub.AiRationale, $"Phân tách bước thực thi {sub.Role} ({sub.EstimatedHours:0.#}h) thuộc '{parsed.Title}'.");
                 }
 
                 return parsed;
@@ -3823,6 +3882,11 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                         ? activeConfig.ResolvePriorityName(r.MappedPriorityLabel)
                         : r.MappedPriorityLabel;
                 }
+
+                t.AiRationale = AppendRationaleSegment(
+                    t.AiRationale,
+                    $"Xếp hạng ưu tiên BWM-TOPSIS: Hạng #{r.Rank}, điểm C*={r.TopsisScore:F2} (BV={t.RawBusinessValue:0.#}, TC={t.RawTimeCriticality:0.#}, RR={t.RawRiskReduction:0.#}, SP={t.StoryPoints:0.#}) → {t.Priority}.",
+                    "BWM-TOPSIS");
             }
 
             if (hasExplicitAny && proposal.Tasks.Count > 1)

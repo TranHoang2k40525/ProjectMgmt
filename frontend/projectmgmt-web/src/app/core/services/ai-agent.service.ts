@@ -22,6 +22,7 @@ export interface ProposedSubTaskDto {
   assigneeName?: string | null;
   acceptanceCriteria?: string[];
   documentCitations?: string[];
+  aiRationale?: string | null;
 }
 
 export interface ProposedTaskDto {

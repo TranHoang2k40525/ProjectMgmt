@@ -164,6 +164,7 @@ public sealed class ProposedSubTaskDto
     public List<string> AcceptanceCriteria { get; set; } = [];
     public List<string> DocumentCitations { get; set; } = [];
     public Guid? DocumentId { get; set; }
+    public string? AiRationale { get; set; }
 }
 
 /// <summary>
