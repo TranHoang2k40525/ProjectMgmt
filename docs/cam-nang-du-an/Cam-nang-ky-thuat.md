@@ -2,6 +2,8 @@
 
 ## Cẩm nang phân tích, thiết kế, phát triển và vận hành
 
+> **Đồng bộ hiện trạng (sau hợp nhất `hoaizz`, `hoanghth`, `hoangtv`):** Hệ thống thực tế vận hành theo kiến trúc **Modular Monolith `.NET 10`** (API Controllers + chế độ `--mcp-stdio` hợp nhất trong `ProjectMgmt.Solution`) + **Angular 21** + **MySQL 8 (73 bảng nghiệp vụ + 4 Views + 2 Triggers)** + **Redis 7**, tích hợp trọn bộ **Trợ Lý AI 7 tầng**, **Hybrid RAG (`AiDocumentChunk` MySQL + Qdrant + OCR + Honest Fallback)**, **8 MCP Tools**, **Xếp hạng Đa tiêu chí BWM-TOPSIS cho Công việc cha & Việc con** (Task 1), **Ước lượng Story Point Lai LightGBM + Weighted KNN + LLM** (Task 2) và **Điều phối Nhân sự Tối ưu Google OR-Tools CP-SAT** (Task 3). Để tra cứu chi tiết từng thành phần AI/toán học, xem [`docs/ai/CAM-NANG-TOAN-DIEN-MODULE-AI.md`](../ai/CAM-NANG-TOAN-DIEN-MODULE-AI.md) và [`docs/projectmgmt_schema_mysql_optimized.sql`](../projectmgmt_schema_mysql_optimized.sql).
+
 **Nhóm 7 — ba thành viên.** Tài liệu chuẩn tắc của sản phẩm. Các tên kỹ thuật `ProjectMgmt`, `IdentityExperience`, `Planning` và `DeliveryIntelligence` được giữ nguyên khi chỉ tới mã nguồn, cơ sở dữ liệu và hợp đồng phần mềm.
 
 > **Lời hứa với người đọc:** Sau khi đọc Phần I, người không chuyên hiểu hệ thống làm gì. Sau Phần II–IV, thành viên biết mình phải xây dựng gì, ở đâu và giao tiếp với ai. Phần V–VII chỉ đường để kiểm thử, triển khai, bàn giao và tiếp tục phát triển dự án mà không cần đọc lịch sử trò chuyện.
@@ -452,26 +454,22 @@ Người tiếp nhận dự án cần nhận: source và commit/tag phát hành;
 
 Khi quyết định kiến trúc thay đổi, ghi ADR gồm: vấn đề, bối cảnh, các phương án, quyết định, hệ quả, owner, ngày áp dụng, migration/rollback. Đổi ranh giới sở hữu dữ liệu, công thức AI hoặc chính sách quyền là thay đổi kiến trúc; không chỉ sửa code rồi để tài liệu tự lỗi thời. Sơ đồ draw.io là nguồn hình gốc; tên hình, giải thích và ảnh chèn trong quyển cẩm nang phải cập nhật cùng PR.
 
-# Phụ lục A. Danh mục hình và cách đọc
+# Phụ lục A. Kiến trúc Trực quan & Đồng bộ Sơ đồ Hiện hành
 
-| Hình | Tên | Câu hỏi trả lời |
-|---|---|---|
-| 1.1 | Quy trình nghiệp vụ xuyên suốt | Người dùng và hai AI đi qua luồng nào? |
-| 5.1–5.2 | Đăng nhập; vòng đời Sprint | Bảo vệ quyền và ràng buộc Sprint thế nào? |
-| 6.1–6.3 | Hai AI và DataOps | AI nào làm gì; ai phê duyệt; dữ liệu học lại ra sao? |
-| 8.1–8.5 | Bối cảnh, Modular Monolith, Clean Architecture, phụ thuộc, triển khai | Hệ thống ở đâu và mã được chia/triển khai thế nào? |
-| 9.1, 11.1–11.4 | Sở hữu dữ liệu, ERD khái quát và 55 bảng | Module nào được ghi bảng nào; quan hệ nào là FK hay XMOD? |
-| 10.1 | Tạo Issue | Các module trao đổi theo trình tự nào? |
-| 13.1 | Phối hợp ba người | Ai làm gì và bàn giao ở đâu? |
-| 17.1 | CI/CD | Một thay đổi đi vào TEST và phục hồi thế nào? |
+> *Lưu ý:* Các tệp sơ đồ và bản xuất tĩnh cũ (`55 bảng`, tháng 09/2026) đã được dọn bỏ khỏi kho lưu trữ. Toàn bộ sơ đồ kiến trúc, sơ đồ tuần tự, hoạt động và bộ nhớ hiện được duy trì trực tiếp bằng **Mermaid** trong tài liệu Markdown tại [`docs/ai/`](../ai/README.md) và DDL SQL tại [`docs/projectmgmt_schema_mysql_optimized.sql`](../projectmgmt_schema_mysql_optimized.sql).
 
-Quy ước đồ họa: các sơ đồ đơn sắc, nền trắng, chữ đen/xám đậm và viền xám; độ đậm nhạt chỉ để nhấn trọng tâm. Nét liền là luồng/chuyển giao chính; nét đứt là tương tác phụ hoặc biên ngoài. Các hình là sơ đồ kỹ thuật, không phải ảnh minh họa trang trí. Bản chỉnh sửa được nằm tại `diagrams/Cam-nang-so-do.drawio` và `diagrams/ERD-55-bang.drawio`; ảnh SVG được sinh từ cùng đặc tả hình để in rõ nét.
+| Tài liệu chuẩn hóa | Nội dung trọng tâm |
+|---|---|
+| [`docs/ai/CAM-NANG-TOAN-DIEN-MODULE-AI.md`](../ai/CAM-NANG-TOAN-DIEN-MODULE-AI.md) | Sơ đồ 7 tầng Agentic, Sequence, Activity, Trí nhớ Redis/MySQL, Hybrid RAG (`AiDocumentChunk`), 8 MCP Tools, BWM-TOPSIS & CP-SAT |
+| [`docs/projectmgmt_schema_mysql_optimized.sql`](../projectmgmt_schema_mysql_optimized.sql) | DDL chuẩn MySQL 8 cho 73 bảng nghiệp vụ, 4 Views và 2 Triggers |
+| [`docs/test_case_sau_khi_sua.xlsx`](../test_case_sau_khi_sua.xlsx) | Báo cáo kiểm thử E2E `1.202` ca trên trình duyệt thật (99,2% Pass · 0 lỗi HTTP 500) |
+| [`docs/thuyet-trinh-do-an/`](../thuyet-trinh-do-an/Kich_Ban_Thuyet_Trinh_Va_Hoc_Thuoc.md) | Bộ Slide bảo vệ 24 trang hoạt họa, kịch bản học thuộc & phụ đề 2 video thuyết trình |
 
-# Phụ lục B. Nguồn tra cứu và quy tắc ưu tiên
+# Phụ lục B. Nguồn tra cứu, Quy tắc ưu tiên & Vận hành
 
-Quyển này hợp nhất ba tài liệu đầu bài: `Hệ thống Quản lý Dự án Scrum + AI-Nhóm 7 Kỹ Sư (1).pdf`, `Phan_bo_vai_tro_module_nhom_3_nguoi.pdf`, `Mo_ta_bai_toan_va_pham_vi_du_an_v2.docx`, cùng thiết kế CSDL v3, DDL MySQL, solution, mã nguồn và workflow CI/CD trong repository. Tài liệu mô tả bài toán v2 chứa phạm vi nghiên cứu rộng hơn (nhiều mô hình ML, SQL Server, CQRS/Event Sourcing/CRDT). Quyết định sản phẩm của nhóm cho cẩm nang này là **hai AI đối diện người dùng**, **ba module lớn**, **MySQL**, **service/repository truyền thống**, **Modular Monolith + Clean Architecture**. Các đề tài nghiên cứu khác là khả năng mở rộng có điều kiện, không phải yêu cầu mặc định của sản phẩm.
+Tài liệu này phản ánh hiện trạng hợp nhất các nhánh (`hoaizz`, `hoanghth`, `hoangtv`) trên nền kiến trúc **Modular Monolith + Clean Architecture**: **3 module nghiệp vụ (`IdentityExperience`, `Planning`, `DeliveryIntelligence`)**, **MySQL 8 + Redis 7**, **Multi-Org Workspace API thật** (`WorkspaceController`, `OrganizationsController` hỗ trợ xóa an toàn tổ chức, tắt MSW mock và tắt tự động seed tài khoản test khi khởi động).
 
-Khi triển khai, thứ tự kiểm chứng là: yêu cầu sản phẩm đã được nhóm phê duyệt → hợp đồng/acceptance test → mã nguồn và migration của phiên bản phát hành → tài liệu tham khảo. Nếu triển khai sai một quy tắc trong sách, sửa triển khai hoặc trình ADR đổi quy tắc; không âm thầm đổi nghĩa tài liệu. Không dùng lịch sử chat hoặc bản nháp tài liệu cũ làm điều kiện tiên quyết cho người đọc.
+Khi triển khai, thứ tự kiểm chứng là: yêu cầu sản phẩm đã được nhóm phê duyệt -> hợp đồng/acceptance test -> mã nguồn và migration của phiên bản phát hành -> tài liệu tham khảo. Khi thay đổi ranh giới sở hữu dữ liệu, công thức AI hoặc chính sách quyền, phải cập nhật đồng bộ DDL SQL, chuyên đề `docs/ai/` và bộ kiểm thử trong cùng commit.
 
 # Phụ lục C. Checklist tra cứu nhanh
 

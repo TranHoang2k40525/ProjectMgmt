@@ -5,6 +5,9 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="FluentValidation.DependencyInjectionExtensions" />
+    <PackageReference Include="Google.OrTools" />
+    <PackageReference Include="Microsoft.ML" />
+    <PackageReference Include="Microsoft.ML.LightGbm" />
     <PackageReference Include="libphonenumber-csharp" />
   </ItemGroup>
   <ItemGroup>

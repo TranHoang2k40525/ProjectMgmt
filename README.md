@@ -167,53 +167,50 @@ npm start
 
 ### 5.4 Hướng dẫn xác thực trên Swagger UI
 1. Mở trang Swagger tại `http://localhost:5083/swagger/index.html`.
-2. Gọi API `POST /api/v1/auth/login` để lấy chuỗi `accessToken`.
+2. Gọi API `POST /api/auth/login` để lấy chuỗi `accessToken`.
 3. Nhấp vào nút **Authorize 🔓** ở góc trên bên phải màn hình Swagger.
 4. Dán token vừa lấy vào ô **Value** rồi nhấn **Authorize** ➔ **Close**.
 5. Biểu tượng khóa sẽ chuyển sang trạng thái khóa **🔒**. Toàn bộ các API được gọi sau đó sẽ tự động được gửi kèm token mà không cần nhập lại.
 
 ---
 
-## 🧪 6. CHẤT LƯỢNG MÃ NGUỒN & KIỂM THỬ (QUALITY ASSURANCE)
+## 6. CHẤT LƯỢNG MÃ NGUỒN & KIỂM THỬ (QUALITY ASSURANCE)
 
-Dự án áp dụng quy trình kiểm thử tự động đa tầng nghiêm ngặt:
+Dự án áp dụng quy trình kiểm thử tự động đa tầng nghiêm ngặt (đối chiếu trực tiếp mã nguồn hiện hành):
 
 ```
 ┌────────────────────────────────────────────────────────┐
-│  End-to-End Tests (Playwright Chromium)               │ 18 luồng kiểm thử giao diện
+│  End-to-End Browser Tests (Playwright Chromium)       │ 1.202 ca kiểm thử (99,2% Pass · 0 lỗi HTTP 500)
 ├────────────────────────────────────────────────────────┤
-│  Frontend Unit Tests (Vitest + Angular TestBed)       │ 51/51 tests PASSED
+│  Frontend Unit Tests (Vitest + Angular TestBed)       │ 45 tệp spec (181 ca kiểm thử)
 ├────────────────────────────────────────────────────────┤
-│  Backend Integration & Security Tests (xUnit)         │ 45/45 tests PASSED
+│  Backend Unit & Integration Tests (xUnit)             │ 61 tệp test (410 ca [Fact]/[Theory])
 ├────────────────────────────────────────────────────────┤
-│  Linter & Code Analysis (ESLint + Roslyn Analyzers)   │ 0 Errors, 0 Warnings
+│  Production Build (Angular + .NET 10 Modular Monolith)│ 0 Lỗi biên dịch TypeScript & C#
 └────────────────────────────────────────────────────────┘
 ```
 
 * **Chạy kiểm thử Frontend:**
   ```powershell
   cd frontend/projectmgmt-web
-  npm run lint    # Kiểm tra chuẩn mã nguồn (0 problems)
-  npm test        # Chạy 51 bài kiểm thử Vitest
+  npm run lint    # Kiểm tra chuẩn mã nguồn
+  npm test        # Chạy 45 tệp Vitest (181 ca)
   ```
 * **Chạy kiểm thử Backend:**
   ```powershell
-  dotnet test ProjectMgmt.Tests/ProjectMgmt.Tests.csproj
-  ```
-* **Kiểm thử E2E trên trình duyệt thực:**
-  ```powershell
-  node tests/e2e-chrome-test.cjs
+  dotnet test ProjectMgmt.Tests/ProjectMgmt.Tests.csproj   # 410 ca xUnit
   ```
 
 ---
 
-## 📚 7. TÀI LIỆU DỰ ÁN LIÊN QUAN (DOCUMENTATION)
+## 7. TÀI LIỆU DỰ ÁN LIÊN QUAN (DOCUMENTATION)
 
-Toàn bộ tài liệu phân tích, đặc tả và kế hoạch thực hiện được lưu trữ trong thư mục `docs/`:
+Toàn bộ tài liệu phân tích, đặc tả, AI, báo cáo toán học và bộ bảo vệ đồ án được chuẩn hóa tập trung trong thư mục `docs/`:
 
-1. **[Cẩm nang kỹ thuật toàn diện](docs/cam-nang-du-an/Cam-nang-ky-thuat.md)**: Tài liệu chuẩn tắc đặc tả kiến trúc, ranh giới module, quy tắc nghiệp vụ và cơ sở dữ liệu chi tiết.
-2. **[Báo cáo đặc tả API hệ thống](docs/Bao-cao-Dac-ta-API-He-thong-ProjectMgmt.html)**: Báo cáo chi tiết toàn bộ các Endpoint API, phương thức HTTP, kiểu dữ liệu Request/Response tương ứng với giao diện.
-3. **[Bảng phân công nhiệm vụ nhóm 7](docs/b%E1%BA%A3n%20ph%C3%A2n%20c%C3%B4ng%20nhi%E1%BB%87m%20v%E1%BB%A5%20nh%C3%B3m%207.xlsx)**: Bảng chi tiết khối lượng công việc và phân chia vai trò thành viên nhóm.
+1. **[Trung tâm Điều hướng Tài liệu (`docs/README.md`)](docs/README.md)**: Điểm vào duy nhất tra cứu toàn bộ hệ thống tài liệu kỹ thuật, MySQL DDL 73 bảng và báo cáo kiểm thử `1.202` ca.
+2. **[Cẩm nang Toàn diện Module AI (`docs/ai/CAM-NANG-TOAN-DIEN-MODULE-AI.md`)](docs/ai/CAM-NANG-TOAN-DIEN-MODULE-AI.md)**: Trọn bộ 8 chuyên đề Trợ Lý AI 7 tầng, Hybrid RAG (`AiDocumentChunk` + Qdrant + OCR), 8 MCP Tools hợp nhất, BWM-TOPSIS & OR-Tools CP-SAT.
+3. **[Cẩm nang Kỹ thuật & Đặc tả Hệ thống (`docs/cam-nang-du-an/Cam-nang-ky-thuat.md`)](docs/cam-nang-du-an/Cam-nang-ky-thuat.md)**: Kiến trúc Modular Monolith, phân quyền Scrum 5 tầng, quản trị đa tổ chức và quy trình triển khai.
+4. **[Bảng Phân công Nhiệm vụ Nhóm 7](docs/b%E1%BA%A3n%20ph%C3%A2n%20c%C3%B4ng%20nhi%E1%BB%87m%20v%E1%BB%A5%20nh%C3%B3m%207.xlsx)**: Bảng chi tiết khối lượng công việc và phân chia vai trò thành viên nhóm.
 
 ---
 

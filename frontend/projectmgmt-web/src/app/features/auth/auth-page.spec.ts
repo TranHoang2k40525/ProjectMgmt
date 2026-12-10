@@ -1,5 +1,6 @@
 import { describe, beforeEach, it, expect } from 'vitest';
 import { AuthPageComponent } from './auth-page';
+import { WorkspaceContextService } from '../workspace/workspace-context.service';
 import { IdentityService } from '../../core/services/identity.service';
 import { Router } from '@angular/router';
 import { FormBuilder } from '@angular/forms';
@@ -13,6 +14,7 @@ describe('AuthPageComponent (Unit Tests)', () => {
     TestBed.configureTestingModule({
       providers: [
         { provide: IdentityService, useValue: {} },
+        { provide: WorkspaceContextService, useValue: { clear: () => undefined } },
         FormBuilder,
         { provide: Router, useValue: { navigate: () => Promise.resolve(true) } }
       ]

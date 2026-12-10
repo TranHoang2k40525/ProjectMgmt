@@ -10,8 +10,16 @@
 !.env.example
 !.env.test.example
 appsettings.Local.json
+**/appsettings.Local.json
+**/appsettings.*.Local.json
 **/appsettings.Staging.json
 **/appsettings.Production.json
+publish_output/
+**/publish_output/
+**/*.pfx
+**/*.key
+**/*.pem
+**/secrets.json
 *.user
 *.suo
 .audit-tmp/
@@ -38,6 +46,17 @@ tests/screenshots/
 **/blob-report/
 **/.playwright/
 **/.tempmediaStorage/
+
+# Spec Hub & Attachments Hub physical storage
+**/Spec_Hub/
+**/Spec_Hub/**
+Spec_Hub/
+**/Attachments_Hub/
+**/Attachments_Hub/**
+Attachments_Hub/
+**/Storage_Hub/
+**/Storage_Hub/**
+Storage_Hub/
 tests/**/*.png
 tests/**/*.jpg
 tests/**/*.jpeg
@@ -55,3 +74,6 @@ tests/**/*.webp
 !docs/**/*.svg
 !frontend/projectmgmt-web/public/**
 !frontend/projectmgmt-web/src/assets/**
+
+# Rendered Full HD defense videos (kept locally, excluded from Git due to >100MB size limit)
+docs/thuyet-trinh-do-an/*.mp4

@@ -846,6 +846,16 @@ namespace IdentityExperience.Infrastructure.Migrations
                         .HasColumnType("varchar(255)")
                         .HasColumnName("Description");
 
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("tinyint(1)")
+                        .HasDefaultValue(true);
+
+                    b.Property<bool>("IsPreset")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("tinyint(1)")
+                        .HasDefaultValue(false);
+
                     b.Property<bool>("IsSystem")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("tinyint(1)")
@@ -857,6 +867,9 @@ namespace IdentityExperience.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("varchar(80)")
                         .HasColumnName("Name");
+
+                    b.Property<Guid?>("OrgId")
+                        .HasColumnType("char(36)");
 
                     b.Property<string>("Scope")
                         .IsRequired()
