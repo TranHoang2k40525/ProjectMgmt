@@ -132,6 +132,10 @@ public sealed class ProposedTaskDto
     public decimal? RawRiskReduction { get; set; }
     public double? TopsisPriorityScore { get; set; }
     public int? TopsisRank { get; set; }
+    /// <summary>Tầng ước lượng Story Point đã dùng: LightGBM | WeightedKNN | LlmFallback.</summary>
+    public string? StoryPointMethod { get; set; }
+    /// <summary>Giải thích ngắn cách ra số Story Point (công thức, láng giềng, ngưỡng).</summary>
+    public string? StoryPointReason { get; set; }
     public Guid? AssigneeUserId { get; set; }
     public string? AssigneeName { get; set; }
     public List<string> Tags { get; set; } = [];
@@ -150,6 +154,8 @@ public sealed class ProposedSubTaskDto
     public string Role { get; set; } = "Backend"; // Backend, Frontend, QA, DevOps
     public decimal EstimatedHours { get; set; } = 4;
     public int StoryPoints { get; set; } = 1;
+    public string? StoryPointMethod { get; set; }
+    public string? StoryPointReason { get; set; }
     public string Priority { get; set; } = "Medium";
     public string Status { get; set; } = "To Do";
     public string Description { get; set; } = string.Empty;

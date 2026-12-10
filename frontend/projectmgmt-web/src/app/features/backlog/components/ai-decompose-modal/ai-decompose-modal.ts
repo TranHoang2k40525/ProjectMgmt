@@ -2902,6 +2902,11 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
     });
   }
 
+  /** Nhãn ngắn tầng ước lượng Story Point hiển thị cạnh ô SP. */
+  storyPointMethodLabel(method: string | null | undefined): string {
+    return method === 'LightGBM' ? 'GBM' : method === 'WeightedKNN' ? 'KNN' : 'AI';
+  }
+
   onTaskFieldChanged(): void {
     const prop = this.proposal();
     if (!prop) return;

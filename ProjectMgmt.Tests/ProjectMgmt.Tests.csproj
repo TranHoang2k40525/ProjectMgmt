@@ -26,4 +26,7 @@
     <ProjectReference Include="..\ProjectMgmt.Modules.Planning\Infrastructure\Planning.Infrastructure.csproj" />
     <ProjectReference Include="..\ProjectMgmt.Solution\ProjectMgmt.Solution.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <None Include="../docs/ai/samples/story-point-sandbox-giai-tay.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

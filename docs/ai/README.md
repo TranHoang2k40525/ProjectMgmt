@@ -83,6 +83,10 @@ flowchart TD
    - Chấm điểm phù hợp có kiểm chứng (`MatchedTaskId` chống ảo giác ngữ cảnh + TF-IDF Cosine kỹ năng + điểm ưu tiên $P_i$ từ BWM-TOPSIS).
    - Bộ kiểm chứng chuẩn Giải tay 5×3 ($Z^* = 29325, L_{\max}^* = 100, \sum W = 343.25$), đối chứng vượt trội Greedy Tham lam và nhật ký phản chứng Counterfactual Audit Log lưu nháp Redis trước khi commit MySQL.
 
+9. [**Chuyên đề 9: Bài toán Ước lượng Story Point (LightGBM → Weighted KNN → LLM)**](./09-uoc-luong-story-point.md)
+   - Bộ định tuyến lai 3 tầng theo số task Done của dự án: N ≥ 200 dùng LightGBM (ML.NET, nhãn ln(SP), 9 đặc trưng gồm KnnPrior TF-IDF); 20 ≤ N và cosine ≥ 0.60 (hiệu chỉnh trên benchmark 16 dự án Jira) dùng Weighted KNN $\hat{y} = \sum s_k^2 y_k / \sum s_k^2$; còn lại giữ số LLM đề xuất; làm tròn về Fibonacci.
+   - Chạy trong đường ống **Trợ Lý AI** trước BWM-TOPSIS và CP-SAT; bài giải tay chuẩn (cosine 0.7413 / 0.6961 / 0.1302, $\hat{y} = 4.0457 \Rightarrow 5$ SP) đối chiếu được qua API sandbox và unit test.
+
 ---
 
 ## 3. Bảng Tra cứu Nhanh Thành phần Mã nguồn (Quick Code Locator)

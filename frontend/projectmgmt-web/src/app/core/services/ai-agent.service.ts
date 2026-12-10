@@ -13,6 +13,8 @@ export interface ProposedSubTaskDto {
   role: string;
   estimatedHours: number;
   storyPoints?: number;
+  storyPointMethod?: string | null;
+  storyPointReason?: string | null;
   priority?: string;
   status?: string;
   description?: string;
@@ -42,6 +44,9 @@ export interface ProposedTaskDto {
   rawRiskReduction?: number | null;
   topsisPriorityScore?: number | null;
   topsisRank?: number | null;
+  /** Tầng ước lượng Story Point: LightGBM | WeightedKNN | LlmFallback. */
+  storyPointMethod?: string | null;
+  storyPointReason?: string | null;
   assigneeUserId?: string | null;
   assigneeName?: string | null;
   tags?: string[];

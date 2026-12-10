@@ -454,6 +454,8 @@ builder.Services.AddScoped<IProjectPrioritizationService, ProjectPrioritizationS
 builder.Services.AddSingleton<Planning.Application.Allocation.IGroundedSuitabilityScorer, Planning.Application.Allocation.GroundedSuitabilityScorer>();
 builder.Services.AddSingleton<Planning.Application.Allocation.ICpSatSprintAllocationSolver, Planning.Application.Allocation.CpSatSprintAllocationSolver>();
 builder.Services.AddScoped<ISprintAllocationService, SprintAllocationService>();
+builder.Services.AddSingleton<Planning.Application.Estimation.IHybridStoryPointEstimator, Planning.Application.Estimation.HybridStoryPointEstimator>();
+builder.Services.AddScoped<IStoryPointEstimationService, StoryPointEstimationService>();
 builder.Services.AddScoped<IAiDocumentTextExtractor, AiDocumentTextExtractor>();
 builder.Services.AddScoped<IAiConversationSessionStore, AiConversationSessionStore>();
 builder.Services.AddScoped<IAiSprintDecompositionService, AiSprintDecompositionService>();
