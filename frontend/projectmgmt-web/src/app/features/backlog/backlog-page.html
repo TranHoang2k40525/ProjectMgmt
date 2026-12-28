@@ -14,10 +14,15 @@
   <header class="backlog-toolbar">
     <div class="backlog-heading-row">
       <div class="backlog-heading">
-        <span class="material-symbols-outlined text-primary" aria-hidden="true">format_list_bulleted</span>
+        <span class="material-symbols-outlined text-primary" aria-hidden="true">{{ isKanbanProject() ? 'view_stream' : 'format_list_bulleted' }}</span>
         <div>
-          <h1 id="backlog-title" class="font-headline">Kế hoạch Sprint &amp; Backlog</h1>
-          <p>{{ workItems().length }} công việc · {{ epics().length }} Epic</p>
+          <h1 id="backlog-title" class="font-headline">{{ isKanbanProject() ? 'Hàng đợi Kanban' : 'Kế hoạch Sprint & Backlog' }}</h1>
+          <p>
+            {{ workItems().length }} công việc · {{ epics().length }} Epic
+            @if (isKanbanProject()) {
+            · Luồng công việc liên tục (không chia Sprint)
+            }
+          </p>
         </div>
       </div>
 
@@ -29,7 +34,10 @@
           (click)="openAiDecomposeModal()"><span class="material-symbols-outlined text-primary"
             aria-hidden="true">support_agent</span><span>Trợ Lý AI</span></button>
         }
-        @if (canManageSprints()) {
+        @if (isKanbanProject()) {
+        <a routerLink="/board" class="button button-primary"><span
+            class="material-symbols-outlined" aria-hidden="true">view_kanban</span><span>Mở Bảng Kanban</span></a>
+        } @else if (canManageSprints()) {
         <button type="button" class="button button-primary" (click)="createSprint()"><span
             class="material-symbols-outlined" aria-hidden="true">add</span><span>Tạo Sprint</span></button>
         }
@@ -415,10 +423,12 @@
         </div> }
       </article>
       } @empty {
+      @if (!isKanbanProject()) {
       <div class="empty-state p-6 border border-dashed border-slate-200 dark:border-slate-800 rounded-lg text-center">
         <span class="material-symbols-outlined text-[32px] text-slate-400 mb-1" aria-hidden="true">sprint</span>
         <p class="text-sm font-semibold text-slate-600 dark:text-slate-300">Chưa có Sprint trong dự án</p>
       </div>
+      }
       }
 
       @let backlogPoolItems = getBacklogItems();
@@ -426,9 +436,9 @@
         (cdkDropListDropped)="onSprintDrop($event, 'sp-backlog', 'Backlog Pool')" class="sprint-section backlog-pool">
         <div class="sprint-header">
           <div class="sprint-info"><span class="material-symbols-outlined text-slate-500"
-              aria-hidden="true">inbox</span>
+              aria-hidden="true">{{ isKanbanProject() ? 'view_stream' : 'inbox' }}</span>
             <div>
-              <h2>Backlog</h2>
+              <h2>{{ isKanbanProject() ? 'Hàng đợi Kanban (Đưa thẳng lên Bảng)' : 'Backlog' }}</h2>
               <p>{{ backlogPoolItems.length }} công việc</p>
             </div>
           </div>

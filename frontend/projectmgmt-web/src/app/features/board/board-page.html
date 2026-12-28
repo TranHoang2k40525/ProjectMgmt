@@ -32,6 +32,18 @@
         class="px-2 py-0.5 rounded bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-400 text-xs font-medium border border-blue-200 dark:border-blue-800">
         Luồng công việc liên tục ({{ currentWorkflowName() }})
       </span>
+      @if (wipViolationCount() > 0) {
+      <span
+        class="px-2 py-0.5 rounded bg-red-50 text-red-700 dark:bg-red-950/60 dark:text-red-300 text-xs font-semibold border border-red-200 dark:border-red-800 flex items-center gap-1">
+        <span class="material-symbols-outlined text-[14px]">warning</span>
+        <span>{{ wipViolationCount() }} cột vượt WIP</span>
+      </span>
+      } @else if (activeWipColumnsCount() > 0) {
+      <span
+        class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300 text-xs font-medium border border-emerald-200 dark:border-emerald-800">
+        Kiểm soát WIP thông suốt
+      </span>
+      }
       } @else if (activeSprint(); as sp) {
       <span
         class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400 text-xs font-medium border border-emerald-200 dark:border-emerald-800">
@@ -167,18 +179,42 @@
     class="kanban-grid flex overflow-x-auto snap-x snap-mandatory gap-3.5 pb-4 md:grid md:grid-cols-2 lg:grid-cols-4 md:overflow-visible no-scrollbar">
     @for (col of boardColumns(); track col.id) {
     @let colItems = getColumnItems(col.name);
+    @let wipState = getWipState(colItems.length, col.wipLimit);
     <div cdkDropList [cdkDropListData]="colItems" (cdkDropListDropped)="onDrop($event, col.name)"
-      class="board-column min-w-[280px] sm:min-w-[320px] md:min-w-0 snap-center flex-1 rounded-md bg-slate-50/80 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3 space-y-2.5">
+      class="board-column min-w-[280px] sm:min-w-[320px] md:min-w-0 snap-center flex-1 rounded-md p-3 space-y-2.5 border transition-colors"
+      [class.bg-red-50/40]="wipState === 'over'" [class.dark:bg-red-950/20]="wipState === 'over'"
+      [class.border-red-300]="wipState === 'over'" [class.dark:border-red-800]="wipState === 'over'"
+      [class.bg-amber-50/30]="wipState === 'at'" [class.dark:bg-amber-950/15]="wipState === 'at'"
+      [class.border-amber-300]="wipState === 'at'" [class.dark:border-amber-800]="wipState === 'at'"
+      [class.bg-slate-50/80]="wipState === 'normal'" [class.dark:bg-slate-900]="wipState === 'normal'"
+      [class.border-slate-200]="wipState === 'normal'" [class.dark:border-slate-800]="wipState === 'normal'">
       <div
-        class="flex items-center justify-between text-sm font-headline font-semibold text-slate-900 dark:text-slate-100 pb-1">
-        <div class="flex items-center gap-2">
-          <span class="w-2.5 h-2.5 rounded-full shadow-2xs" [style.backgroundColor]="col.colorHex || '#3B82F6'"></span>
-          <span>{{ col.name }}</span>
+        class="flex items-center justify-between text-sm font-headline font-semibold text-slate-900 dark:text-slate-100 pb-1 gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="w-2.5 h-2.5 rounded-full shadow-2xs shrink-0" [style.backgroundColor]="col.colorHex || '#3B82F6'"></span>
+          <span class="truncate">{{ col.name }}</span>
+          @if (col.wipLimit && col.wipLimit > 0) {
           <span
-            class="w-5 h-5 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-normal flex items-center justify-center">
+            class="px-1.5 py-0.5 rounded-full text-[11px] font-mono font-semibold shrink-0"
+            [class.bg-red-100]="wipState === 'over'" [class.text-red-700]="wipState === 'over'"
+            [class.bg-amber-100]="wipState === 'at'" [class.text-amber-800]="wipState === 'at'"
+            [class.bg-slate-200]="wipState === 'normal'" [class.text-slate-700]="wipState === 'normal'"
+            [class.dark:bg-slate-800]="wipState === 'normal'" [class.dark:text-slate-300]="wipState === 'normal'"
+            [title]="'Giới hạn WIP tối đa ' + col.wipLimit + ' thẻ'">
+            {{ colItems.length }}/{{ col.wipLimit }} WIP
+          </span>
+          } @else {
+          <span
+            class="w-5 h-5 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-normal flex items-center justify-center shrink-0">
             {{ colItems.length }}
           </span>
+          }
         </div>
+        @if (wipState === 'over') {
+        <span class="text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-red-600 text-white shrink-0">Vượt WIP</span>
+        } @else if (wipState === 'at') {
+        <span class="text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded bg-amber-500 text-white shrink-0">Đủ WIP</span>
+        }
       </div>
 
       <div class="space-y-2.5 min-h-[400px]">

@@ -182,16 +182,44 @@ export class BoardPage implements OnInit, AfterViewInit, OnDestroy {
 
   readonly boardColumns = computed(() => {
     const statuses = this.workflowStatuses();
+    const cols = this.projectService.boardColumns();
+    const wipByStatusId = new Map(cols.map(c => [String(c.statusId).toLowerCase(), c.wipLimit ?? null]));
+    const wipByName = new Map(cols.map(c => [(c.name || c.statusName || '').trim().toLowerCase(), c.wipLimit ?? null]));
+
     if (statuses.length === 0) {
       return [
-        { id: 'st-1', name: 'To Do', colorHex: '#64748B' },
-        { id: 'st-2', name: 'In Progress', colorHex: '#3B82F6' },
-        { id: 'st-3', name: 'Code Review', colorHex: '#8B5CF6' },
-        { id: 'st-4', name: 'Done', colorHex: '#10B981' }
+        { id: 'st-1', name: 'To Do', colorHex: '#64748B', wipLimit: null as number | null },
+        { id: 'st-2', name: 'In Progress', colorHex: '#3B82F6', wipLimit: null as number | null },
+        { id: 'st-3', name: 'Code Review', colorHex: '#8B5CF6', wipLimit: null as number | null },
+        { id: 'st-4', name: 'Done', colorHex: '#10B981', wipLimit: null as number | null }
       ];
     }
-    return statuses;
+    return statuses.map(s => ({
+      ...s,
+      wipLimit: wipByStatusId.get(String(s.id).toLowerCase())
+        ?? wipByName.get(s.name.trim().toLowerCase())
+        ?? s.wipLimit
+        ?? null
+    }));
   });
+
+  getWipState(count: number, wipLimit?: number | null): 'normal' | 'at' | 'over' {
+    if (!wipLimit || wipLimit <= 0) return 'normal';
+    if (count > wipLimit) return 'over';
+    if (count === wipLimit) return 'at';
+    return 'normal';
+  }
+
+  readonly wipViolationCount = computed(() =>
+    this.boardColumns().filter(col => {
+      const limit = col.wipLimit;
+      return !!limit && limit > 0 && this.getColumnItems(col.name).length > limit;
+    }).length
+  );
+
+  readonly activeWipColumnsCount = computed(() =>
+    this.boardColumns().filter(col => !!col.wipLimit && col.wipLimit > 0).length
+  );
 
   getTabCount(statusName: string): number {
     const normalized = statusName.trim().toLowerCase();
@@ -334,6 +362,28 @@ export class BoardPage implements OnInit, AfterViewInit, OnDestroy {
     this.entranceTween?.kill();
   }
 
+  private transitionWithWipWarning(task: WorkItem, targetStatus: string): void {
+    const currentNormalized = (task.statusName || '').trim().toLowerCase();
+    const targetNormalized = targetStatus.trim().toLowerCase();
+    if (currentNormalized === targetNormalized) return;
+
+    const targetCol = this.boardColumns().find(c => c.name.trim().toLowerCase() === targetNormalized);
+    const wipLimit = targetCol?.wipLimit;
+    if (wipLimit && wipLimit > 0) {
+      const projectedCount = this.boardScopeItems().filter(
+        i => i.id !== task.id && (i.statusName || '').trim().toLowerCase() === targetNormalized
+      ).length + 1;
+      if (projectedCount > wipLimit) {
+        this.toastService.warning(
+          'Cảnh báo vượt WIP Limit',
+          `Cột "${targetCol.name}" đang có ${projectedCount}/${wipLimit} thẻ — cân nhắc giải quyết thẻ tồn trước khi kéo thêm.`
+        );
+      }
+    }
+
+    this.animateBoardChange(() => this.projectService.updateWorkItemStatus(task.id, targetStatus));
+  }
+
   // CDK Drag & Drop Handler
   onDrop(event: CdkDragDrop<WorkItem[]>, targetStatus: string): void {
     if (event.previousContainer === event.container) {
@@ -344,7 +394,7 @@ export class BoardPage implements OnInit, AfterViewInit, OnDestroy {
     if (!this.canTransitionIssue()) return;
     const item = event.item.data as WorkItem;
     if (item && item.statusName !== targetStatus) {
-      this.animateBoardChange(() => this.projectService.updateWorkItemStatus(item.id, targetStatus));
+      this.transitionWithWipWarning(item, targetStatus);
     }
   }
 
@@ -365,8 +415,7 @@ export class BoardPage implements OnInit, AfterViewInit, OnDestroy {
     switch (event.action) {
       case 'status':
         if (event.value && this.canTransitionIssue()) {
-          const targetStatus = event.value;
-          this.animateBoardChange(() => this.projectService.updateWorkItemStatus(item.id, targetStatus));
+          this.transitionWithWipWarning(item, event.value);
         }
         break;
 
@@ -450,18 +499,21 @@ export class BoardPage implements OnInit, AfterViewInit, OnDestroy {
     const normalized = (task.statusName || '').trim().toLowerCase();
     const idx = statuses.findIndex(s => s.trim().toLowerCase() === normalized);
     if (direction === 'next' && idx < statuses.length - 1) {
-      const nextStatus = statuses[idx + 1];
-      this.animateBoardChange(() => this.projectService.updateWorkItemStatus(task.id, nextStatus));
+      this.transitionWithWipWarning(task, statuses[idx + 1]);
     } else if (direction === 'prev' && idx > 0) {
-      const prevStatus = statuses[idx - 1];
-      this.animateBoardChange(() => this.projectService.updateWorkItemStatus(task.id, prevStatus));
+      this.transitionWithWipWarning(task, statuses[idx - 1]);
     }
   }
 
   updateInlineStatus(taskId: string, statusName: string, event?: Event): void {
     if (event) event.stopPropagation();
     if (!this.canTransitionIssue()) return;
-    this.animateBoardChange(() => this.projectService.updateWorkItemStatus(taskId, statusName));
+    const task = this.items().find(i => i.id === taskId);
+    if (task) {
+      this.transitionWithWipWarning(task, statusName);
+    } else {
+      this.animateBoardChange(() => this.projectService.updateWorkItemStatus(taskId, statusName));
+    }
   }
 
   updateInlineAssignee(taskId: string, assigneeName: string, event?: Event): void {

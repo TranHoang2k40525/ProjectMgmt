@@ -224,5 +224,37 @@ describe('BoardPage sprint & workflow scoping', () => {
     expect(text).toContain('Luồng công việc liên tục');
     expect(text).toContain('1 thẻ việc');
   });
+
+  it('tracks WIP limits and warns when column count exceeds WIP limit on Kanban board', () => {
+    projectService.currentProject.set({
+      ...scrumProject,
+      type: 'Kanban',
+      boardType: 'Kanban',
+      managementType: 'Kanban',
+      boardName: 'Bảng Kanban đơn giản',
+      boardTabTitle: 'Kanban đơn giản',
+      workflowName: 'Kanban đơn giản'
+    });
+    projectService.projectStatuses.set([
+      { id: 'st-1', name: 'Chưa làm', isInitial: true, orderIndex: 1, wipLimit: null },
+      { id: 'st-2', name: 'Đang làm', isInitial: false, orderIndex: 2, wipLimit: 1 },
+      { id: 'st-3', name: 'Hoàn thành', isInitial: false, isDone: true, orderIndex: 3, wipLimit: null }
+    ]);
+    projectService.boardColumns.set([
+      { id: 'c1', boardId: 'b1', statusId: 'st-1', statusName: 'Chưa làm', name: 'Chưa làm', orderIndex: 1, wipLimit: null },
+      { id: 'c2', boardId: 'b1', statusId: 'st-2', statusName: 'Đang làm', name: 'Đang làm', orderIndex: 2, wipLimit: 1 },
+      { id: 'c3', boardId: 'b1', statusId: 'st-3', statusName: 'Hoàn thành', name: 'Hoàn thành', orderIndex: 3, wipLimit: null }
+    ]);
+    projectService.workItems.set([
+      makeItem({ id: 'w1', issueKey: 'QLDA-41', statusName: 'Đang làm' }),
+      makeItem({ id: 'w2', issueKey: 'QLDA-42', statusName: 'Đang làm' })
+    ]);
+    fixture.detectChanges();
+
+    expect(component.wipViolationCount()).toBe(1);
+    const text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('2/1 WIP');
+    expect(text).toContain('Vượt WIP');
+  });
 });
 

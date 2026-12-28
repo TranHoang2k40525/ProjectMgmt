@@ -10,6 +10,7 @@ Công việc hiện tại cần điều chỉnh:
 - Người phụ trách hiện tại: {{TASK_ASSIGNEE}}
 
 Cấu hình ĐANG ÁP DỤNG của dự án (BẮT BUỘC tuân thủ):
+- Phương pháp vận hành: {{METHODOLOGY_GUIDANCE}}
 - Quy trình Workflow: {{PROJECT_WORKFLOW_SUMMARY}} (Trạng thái khởi tạo mặc định: `{{PROJECT_INITIAL_STATUS}}`)
 - Loại công việc (Issue Types): {{PROJECT_ISSUE_TYPES}}
 - Mức độ ưu tiên (Priorities): {{PROJECT_PRIORITIES}}

@@ -11,7 +11,7 @@
         </div>
         <div>
           <h2>Trợ Lý AI</h2>
-          <p>{{ projectName }} ({{ projectKey }}) · Trao đổi, lập kế hoạch Sprint, quản lý kho Backlog và báo cáo dự án
+          <p>{{ projectName }} ({{ projectKey }}) · {{ isKanbanProject() ? 'Điều phối luồng Kanban, kiểm soát WIP & báo cáo dòng chảy' : 'Trao đổi, lập kế hoạch Sprint, quản lý kho Backlog và báo cáo dự án' }}
           </p>
         </div>
       </div>
@@ -592,10 +592,10 @@
             <div class="proposal-identity-group">
               <div class="goal-badge">
                 <span class="goal-badge-icon">
-                  <span class="material-symbols-outlined" aria-hidden="true">{{ prop.recommendedTarget === 'backlog' ?
-                    'inventory_2' : 'flag' }}</span>
+                  <span class="material-symbols-outlined" aria-hidden="true">{{ isKanbanProject() ? 'view_kanban' : (prop.recommendedTarget === 'backlog' ?
+                    'inventory_2' : 'flag') }}</span>
                 </span>
-                <span>{{ prop.recommendedTarget === 'backlog' ? 'ĐỀ XUẤT KHO BACKLOG' : 'KẾ HOẠCH SPRINT ĐỀ XUẤT'
+                <span>{{ isKanbanProject() ? 'ĐỀ XUẤT LUỒNG KANBAN' : (prop.recommendedTarget === 'backlog' ? 'ĐỀ XUẤT KHO BACKLOG' : 'KẾ HOẠCH SPRINT ĐỀ XUẤT')
                   }}</span>
               </div>
 
@@ -653,6 +653,18 @@
               <span class="toolbar-divider" aria-hidden="true"></span>
 
               <div class="toolbar-right">
+                @if (isKanbanProject()) {
+                <button type="button" class="btn-pill-primary btn-push-backlog is-recommended"
+                  data-testid="btn-ai-push-backlog"
+                  [disabled]="isPushingBacklog() || isApplying() || prop.tasks.length === 0"
+                  (click)="commitToBacklogProposal()"
+                  title="Đưa các thẻ việc vào Hàng đợi & Bảng Kanban liên tục">
+                  <span class="material-symbols-outlined" [class.spinning-icon]="isPushingBacklog()" aria-hidden="true">
+                    {{ isPushingBacklog() ? 'sync' : 'view_kanban' }}
+                  </span>
+                  <span>{{ isPushingBacklog() ? 'Đang lưu...' : 'Đưa lên Bảng Kanban' }}</span>
+                </button>
+                } @else {
                 <button type="button" class="btn-pill-secondary btn-push-backlog"
                   [class.is-recommended]="prop.recommendedTarget === 'backlog'" data-testid="btn-ai-push-backlog"
                   [disabled]="isPushingBacklog() || isApplying() || prop.tasks.length === 0"
@@ -672,6 +684,7 @@
                   </span>
                   <span>{{ isApplying() ? 'Đang áp dụng...' : 'Áp dụng vào Sprint tiếp theo' }}</span>
                 </button>
+                }
                 }
               </div>
             </div>

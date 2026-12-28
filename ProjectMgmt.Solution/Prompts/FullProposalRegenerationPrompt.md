@@ -4,6 +4,7 @@
 {{CURRENT_TASKS_JSON}}
 
 Cấu hình ĐANG ÁP DỤNG của dự án (BẮT BUỘC tuân thủ):
+- Phương pháp vận hành: {{METHODOLOGY_GUIDANCE}}
 - Quy trình Workflow: {{PROJECT_WORKFLOW_SUMMARY}} (Trạng thái khởi tạo: `{{PROJECT_INITIAL_STATUS}}`)
 - Loại công việc (Issue Types): {{PROJECT_ISSUE_TYPES}} (phân biệt `Story` nhu cầu người dùng vs `Task` thực thi kỹ thuật vs `Bug`)
 - Mức độ ưu tiên (Priorities): {{PROJECT_PRIORITIES}}

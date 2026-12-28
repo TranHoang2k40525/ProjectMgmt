@@ -48,6 +48,9 @@ public sealed class ProjectActiveConfig
     public string ProjectName { get; init; } = string.Empty;
     public string WorkflowName { get; init; } = "Scrum chuẩn";
     public string WorkflowType { get; init; } = "Scrum";
+    public bool IsKanban =>
+        WorkflowType.Equals("Kanban", StringComparison.OrdinalIgnoreCase) ||
+        WorkflowName.Contains("Kanban", StringComparison.OrdinalIgnoreCase);
     public IReadOnlyList<ProjectActiveStatusInfo> Statuses { get; init; } = [];
     public string InitialStatusName { get; init; } = "To Do";
     public HashSet<Guid> DoneStatusIds { get; init; } = [];
@@ -229,6 +232,28 @@ public sealed class ProjectActiveConfig
             : string.Empty;
 
         return $"Quy trình \"{WorkflowName}\" [{WorkflowType}] | Các trạng thái theo thứ tự cột: {string.Join(" -> ", parts)}{transitionSummary}";
+    }
+
+    public string FormatMethodologyGuidance()
+    {
+        if (IsKanban)
+        {
+            var wipCols = Statuses
+                .Where(s => s.WipLimit.HasValue && s.WipLimit.Value > 0)
+                .Select(s => $"{s.Name} (WIP <= {s.WipLimit.Value})")
+                .ToList();
+            var wipSummary = wipCols.Count > 0
+                ? $"Giới hạn WIP đang bật trên các cột: {string.Join(", ", wipCols)}."
+                : "Khuyến nghị giữ số việc đang thực thi (In Progress) ở mức gọn nhẹ để không nghẽn dòng chảy.";
+            return $"PHƯƠNG PHÁP KANBAN (Luồng công việc liên tục - Pull System): " +
+                   $"Không ép chia khung thời gian Sprint hay đo Velocity cứng trừ khi người dùng yêu cầu rõ. " +
+                   $"Ưu tiên tách đầu việc gọn nhẹ (1-3 SP / 2-10h), đồng đều kích thước để trôi mượt qua các cột và rút ngắn Cycle Time; " +
+                   $"đặt \"recommendedTarget\": \"backlog\" để đưa việc trực tiếp vào Hàng đợi / Bảng Kanban, dùng thẻ tag \"Kanban\", \"FlowPlan\". {wipSummary}";
+        }
+
+        return "PHƯƠNG PHÁP SCRUM (Lặp theo Sprint cố định): " +
+               "Xác định rõ Sprint Goal, khai thác và di chuyển Story/Task từ Product Backlog (gắn sourceBacklogIssueId), " +
+               "cân đối tổng Story Points theo Velocity lịch sử và xử lý Rollover dở dang. Đặt \"recommendedTarget\": \"sprint\" (hoặc \"backlog\" nếu người dùng yêu cầu đẩy kho Backlog).";
     }
 
     public string FormatIssueTypesPromptSection()

@@ -1170,6 +1170,7 @@ public class AiSprintDecompositionService : IAiSprintDecompositionService
             ["BACKLOG_STORIES"] = !string.IsNullOrWhiteSpace(backlogStories) ? backlogStories : "(Không cần truy vấn lại Backlog ở lượt này)",
             ["PROJECT_WORKFLOW_NAME"] = activeConfig.WorkflowName,
             ["PROJECT_WORKFLOW_TYPE"] = activeConfig.WorkflowType,
+            ["METHODOLOGY_GUIDANCE"] = activeConfig.FormatMethodologyGuidance(),
             ["PROJECT_INITIAL_STATUS"] = activeConfig.InitialStatusName,
             ["PROJECT_WORKFLOW_STATUSES"] = workflowStatusesList.Count > 0 ? string.Join(", ", workflowStatusesList) : activeConfig.InitialStatusName,
             ["PROJECT_WORKFLOW_SUMMARY"] = activeConfig.FormatWorkflowPromptSection(),
@@ -1186,7 +1187,8 @@ public class AiSprintDecompositionService : IAiSprintDecompositionService
         var systemPrompt = await _promptTemplates.RenderTemplateAsync("SprintDecompositionSystemPrompt", userVariables, cancellationToken);
         if (string.IsNullOrWhiteSpace(systemPrompt))
         {
-            systemPrompt = $"Bạn là Trợ Lý AI Quản lý Dự án Scrum giàu kinh nghiệm. Chỉ dùng đúng trạng thái ({userVariables["PROJECT_WORKFLOW_STATUSES"]}), mức ưu tiên ({userVariables["PROJECT_PRIORITY_NAMES"]}), loại công việc ({userVariables["PROJECT_PARENT_ISSUE_TYPES"]}) và nhãn ({userVariables["PROJECT_LABELS"]}) của dự án. Phân biệt User Story và Task kỹ thuật. Định cỡ Story Points đa dạng (1, 2, 3, 5, 8). Trả về đúng JSON SprintProposal.";
+            var coachRole = activeConfig.IsKanban ? "Chuyên gia Kanban & Điều phối Dòng chảy" : "Trợ Lý AI Quản lý Dự án Scrum giàu kinh nghiệm";
+            systemPrompt = $"Bạn là {coachRole}. {activeConfig.FormatMethodologyGuidance()} Chỉ dùng đúng trạng thái ({userVariables["PROJECT_WORKFLOW_STATUSES"]}), mức ưu tiên ({userVariables["PROJECT_PRIORITY_NAMES"]}), loại công việc ({userVariables["PROJECT_PARENT_ISSUE_TYPES"]}) và nhãn ({userVariables["PROJECT_LABELS"]}) của dự án. Phân biệt User Story và Task kỹ thuật. Định cỡ Story Points đa dạng (1, 2, 3, 5, 8). Trả về đúng JSON SprintProposal.";
         }
 
         var userPromptContent = await _promptTemplates.RenderTemplateAsync("SprintDecompositionUserPrompt", userVariables, cancellationToken);
@@ -1299,6 +1301,19 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
             ApplyCpSatTeamAllocation(proposal, teamCapacities);
         }
 
+        if (activeConfig.IsKanban)
+        {
+            foreach (var statusInfo in activeConfig.Statuses.Where(s => s.WipLimit.HasValue && s.WipLimit.Value > 0))
+            {
+                var proposedInStatus = proposal.Tasks.Count(t =>
+                    string.Equals(t.Status, statusInfo.Name, StringComparison.OrdinalIgnoreCase));
+                if (proposedInStatus > statusInfo.WipLimit!.Value)
+                {
+                    proposal.Warnings.Add($"Lưu ý WIP Kanban: Cột '{statusInfo.Name}' đang có {proposedInStatus} thẻ đề xuất vượt ngưỡng WIP ({statusInfo.WipLimit.Value}); nên giữ thẻ ở '{activeConfig.InitialStatusName}' trước khi kéo vào thực thi.");
+                }
+            }
+        }
+
         await RecordTraceAsync(
             "step",
             "Kiểm chuẩn",
@@ -1309,8 +1324,12 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
             1,
             emitToolCall: false);
 
-        var isBacklogTarget = intent == "backlog_plan" || IsBacklogTargetRequested(effectiveUserText);
-        var isExplicitSprintTarget = intent == "sprint_plan" || IsSprintTargetExplicitlyRequested(effectiveUserText);
+        var isBacklogTarget = intent == "backlog_plan"
+            || IsBacklogTargetRequested(effectiveUserText)
+            || (activeConfig.IsKanban && !IsSprintTargetExplicitlyRequested(effectiveUserText));
+        var isExplicitSprintTarget = !activeConfig.IsKanban
+            ? (intent == "sprint_plan" || IsSprintTargetExplicitlyRequested(effectiveUserText))
+            : IsSprintTargetExplicitlyRequested(effectiveUserText);
         proposal.Intent = intent;
         proposal.RecommendedTarget = isBacklogTarget
             ? "backlog"
@@ -1319,11 +1338,13 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
 
         var finalReply = !string.IsNullOrWhiteSpace(proposal.AssistantReply)
             ? proposal.AssistantReply
-            : isBacklogTarget
-                ? $"Tôi đã chuẩn bị {proposal.Tasks.Count} hạng mục công việc ({proposal.TotalStoryPoints} SP · {proposal.TotalEstimatedHours} giờ) theo quy chuẩn '{activeConfig.WorkflowName}' sẵn sàng đẩy vào kho Product Backlog."
-                : intent == "refine_proposal"
-                    ? $"Tôi đã cập nhật lại kế hoạch theo yêu cầu của bạn: hiện có {proposal.Tasks.Count} công việc ({proposal.TotalStoryPoints} SP · {proposal.TotalEstimatedHours} giờ) với mục tiêu \"{proposal.SprintGoal}\"."
-                    : $"Tôi đã hoàn tất lập kế hoạch {proposal.Tasks.Count} công việc ({proposal.TotalStoryPoints} SP · {proposal.TotalEstimatedHours} giờ) cho mục tiêu: \"{proposal.SprintGoal}\".";
+            : activeConfig.IsKanban && isBacklogTarget
+                ? $"Tôi đã chuẩn bị {proposal.Tasks.Count} thẻ việc gọn nhẹ ({proposal.TotalStoryPoints} SP · {proposal.TotalEstimatedHours} giờ) theo luồng Kanban '{activeConfig.WorkflowName}', sẵn sàng đưa thẳng lên Bảng Kanban."
+                : isBacklogTarget
+                    ? $"Tôi đã chuẩn bị {proposal.Tasks.Count} hạng mục công việc ({proposal.TotalStoryPoints} SP · {proposal.TotalEstimatedHours} giờ) theo quy chuẩn '{activeConfig.WorkflowName}' sẵn sàng đẩy vào kho Product Backlog."
+                    : intent == "refine_proposal"
+                        ? $"Tôi đã cập nhật lại kế hoạch theo yêu cầu của bạn: hiện có {proposal.Tasks.Count} công việc ({proposal.TotalStoryPoints} SP · {proposal.TotalEstimatedHours} giờ) với mục tiêu \"{proposal.SprintGoal}\"."
+                        : $"Tôi đã hoàn tất lập kế hoạch {proposal.Tasks.Count} công việc ({proposal.TotalStoryPoints} SP · {proposal.TotalEstimatedHours} giờ) cho mục tiêu: \"{proposal.SprintGoal}\".";
 
         if (proposal.Warnings.Count > 0 &&
             !finalReply.Contains("lưu ý", StringComparison.OrdinalIgnoreCase) &&
@@ -1390,6 +1411,7 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
             ["TEAM_CAPACITIES"] = teamCapacities,
             ["USER_FEEDBACK"] = sanitizedFeedback,
             ["PROJECT_WORKFLOW_SUMMARY"] = activeConfig.FormatWorkflowPromptSection(),
+            ["METHODOLOGY_GUIDANCE"] = activeConfig.FormatMethodologyGuidance(),
             ["PROJECT_INITIAL_STATUS"] = activeConfig.InitialStatusName,
             ["PROJECT_ISSUE_TYPES"] = activeConfig.FormatIssueTypesPromptSection(),
             ["PROJECT_PRIORITIES"] = activeConfig.FormatPrioritiesPromptSection(),
@@ -1404,7 +1426,7 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
 
         var prompt = new AiPrompt
         {
-            SystemInstruction = $"Bạn là Chuyên gia Scrum Master. Hãy làm lại toàn bộ đề xuất Sprint dựa trên phản hồi người dùng, tuân thủ cấu hình thực tế của dự án ({activeConfig.WorkflowName}; trạng thái: {string.Join(", ", activeConfig.Statuses.Select(s => s.Name))}; ưu tiên: {string.Join(", ", activeConfig.Priorities.Select(p => p.Name))}; nhãn: {activeConfig.FormatLabelsPromptSection()}). CHỐNG DẪN DẮT SAI LỆCH: Tuyệt đối không tạo trạng thái/ưu tiên/thành viên/tài liệu Spec giả, Story Points phải thuộc Fibonacci (1,2,3,5,8,13); nếu người dùng đưa thông tin sai cấu hình thì đính chính rõ trong assistantReply. Trả về đúng JSON hợp lệ theo schema SprintProposal.",
+            SystemInstruction = $"Bạn là {(activeConfig.IsKanban ? "Chuyên gia Kanban & Điều phối Dòng chảy" : "Chuyên gia Scrum Master")}. {activeConfig.FormatMethodologyGuidance()} Hãy làm lại toàn bộ đề xuất dựa trên phản hồi người dùng, tuân thủ cấu hình thực tế của dự án ({activeConfig.WorkflowName}; trạng thái: {string.Join(", ", activeConfig.Statuses.Select(s => s.Name))}; ưu tiên: {string.Join(", ", activeConfig.Priorities.Select(p => p.Name))}; nhãn: {activeConfig.FormatLabelsPromptSection()}). CHỐNG DẪN DẮT SAI LỆCH: Tuyệt đối không tạo trạng thái/ưu tiên/thành viên/tài liệu Spec giả, Story Points phải thuộc Fibonacci (1,2,3,5,8,13); nếu người dùng đưa thông tin sai cấu hình thì đính chính rõ trong assistantReply. Trả về đúng JSON hợp lệ theo schema SprintProposal.",
             Messages = new List<AiMessage>
             {
                 AiMessage.CreateUser(userPromptContent)
@@ -1505,6 +1527,7 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
             ["TASK_ASSIGNEE"] = existingTask.AssigneeName ?? "Chưa gán",
             ["TEAM_CAPACITIES"] = teamCapacities,
             ["PROJECT_WORKFLOW_SUMMARY"] = activeConfig.FormatWorkflowPromptSection(),
+            ["METHODOLOGY_GUIDANCE"] = activeConfig.FormatMethodologyGuidance(),
             ["PROJECT_INITIAL_STATUS"] = activeConfig.InitialStatusName,
             ["PROJECT_ISSUE_TYPES"] = activeConfig.FormatIssueTypesPromptSection(),
             ["PROJECT_PRIORITIES"] = activeConfig.FormatPrioritiesPromptSection(),
@@ -1520,7 +1543,7 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
 
         var prompt = new AiPrompt
         {
-            SystemInstruction = $"Bạn là trợ lý Scrum Master. Tinh chỉnh lại một Task cụ thể theo phản hồi người dùng, tuân thủ trạng thái ({activeConfig.InitialStatusName}, ...), ưu tiên ({string.Join(", ", activeConfig.Priorities.Select(p => p.Name))}) và loại việc ({string.Join(", ", activeConfig.ParentWorkItemTypes.Select(t => t.Name))}). CHỐNG DẪN DẮT SAI LỆCH: Story Points thuộc dãy Fibonacci (1,2,3,5,8,13), chỉ chọn nhân sự thật trong team và tài liệu Spec Hub thật. Trả về đúng JSON của một đối tượng Task.",
+            SystemInstruction = $"Bạn là {(activeConfig.IsKanban ? "trợ lý Kanban & Điều phối Dòng chảy" : "trợ lý Scrum Master")}. {activeConfig.FormatMethodologyGuidance()} Tinh chỉnh lại một Task cụ thể theo phản hồi người dùng, tuân thủ trạng thái ({activeConfig.InitialStatusName}, ...), ưu tiên ({string.Join(", ", activeConfig.Priorities.Select(p => p.Name))}) và loại việc ({string.Join(", ", activeConfig.ParentWorkItemTypes.Select(t => t.Name))}). CHỐNG DẪN DẮT SAI LỆCH: Story Points thuộc dãy Fibonacci (1,2,3,5,8,13), chỉ chọn nhân sự thật trong team và tài liệu Spec Hub thật. Trả về đúng JSON của một đối tượng Task.",
             Messages = new List<AiMessage>
             {
                 AiMessage.CreateUser(userPromptContent)
@@ -1630,11 +1653,13 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                         SessionId = sessionId,
                         ProjectId = projectId,
                         TargetSprintId = targetSprintId,
-                        SprintGoal = SafeText(obj["sprintGoal"]?.GetValue<string>() ?? obj["goal"]?.GetValue<string>(), "Hoàn thiện các mục tiêu Sprint theo đặc tả"),
-                        Rationale = SafeText(obj["rationale"]?.GetValue<string>(), "Phân rã công việc theo chuẩn Scrum và năng lực đội ngũ."),
+                        SprintGoal = SafeText(obj["sprintGoal"]?.GetValue<string>() ?? obj["goal"]?.GetValue<string>(), activeConfig.IsKanban ? "Luồng công việc Kanban theo đặc tả" : "Hoàn thiện các mục tiêu Sprint theo đặc tả"),
+                        Rationale = SafeText(obj["rationale"]?.GetValue<string>(), activeConfig.IsKanban ? "Tách thẻ công việc gọn nhẹ tối ưu luồng Kanban và giới hạn WIP." : "Phân rã công việc theo chuẩn Scrum và năng lực đội ngũ."),
                         AssistantReply = CleanOptionalText(obj["assistantReply"]?.GetValue<string>() ?? obj["reply"]?.GetValue<string>()),
-                        RecommendedTarget = (obj["recommendedTarget"]?.GetValue<string>() ?? "sprint").Equals("backlog", StringComparison.OrdinalIgnoreCase) ? "backlog" : "sprint",
-                        Tags = new List<string> { "#SprintPlan", "#Scrum", "#SpecHub" }
+                        RecommendedTarget = (obj["recommendedTarget"]?.GetValue<string>() ?? (activeConfig.IsKanban ? "backlog" : "sprint")).Equals("backlog", StringComparison.OrdinalIgnoreCase) ? "backlog" : "sprint",
+                        Tags = activeConfig.IsKanban
+                            ? new List<string> { "#Kanban", "#FlowPlan", "#SpecHub" }
+                            : new List<string> { "#SprintPlan", "#Scrum", "#SpecHub" }
                     };
                     ApplyConfigMetadata(proposal, activeConfig);
 

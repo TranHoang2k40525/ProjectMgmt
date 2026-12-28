@@ -433,6 +433,7 @@ public sealed class ProjectCustomizationController(PlanningDbContext db, Deliver
                 for (var i = 0; i < sequence.Count; i++)
                 {
                     var st = sequence[i];
+                    var defaultKanbanWip = (isKanban && !st.IsInitial && !st.IsDone && !st.IsCanceled) ? 4 : (int?)null;
                     var col = columns.FirstOrDefault(c => c.StatusId == st.Id);
                     if (col is null)
                     {
@@ -442,7 +443,8 @@ public sealed class ProjectCustomizationController(PlanningDbContext db, Deliver
                             BoardId = board.Id,
                             StatusId = st.Id,
                             Name = st.Name,
-                            OrderIndex = i + 1
+                            OrderIndex = i + 1,
+                            WipLimit = defaultKanbanWip
                         };
                         columns.Add(col);
                         db.BoardColumns.Add(col);
@@ -451,6 +453,10 @@ public sealed class ProjectCustomizationController(PlanningDbContext db, Deliver
                     {
                         col.Name = st.Name;
                         col.OrderIndex = i + 1;
+                        if (isKanban && !col.WipLimit.HasValue && defaultKanbanWip.HasValue)
+                        {
+                            col.WipLimit = defaultKanbanWip;
+                        }
                     }
                 }
             }

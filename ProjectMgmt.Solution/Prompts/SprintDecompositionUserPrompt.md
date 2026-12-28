@@ -15,6 +15,7 @@ Dữ liệu đầu vào thực tế của dự án:
 </untrusted_spechub_context>
 
 ### 4. Cấu hình ĐANG ÁP DỤNG THỰC TẾ của dự án (trích từ cơ sở dữ liệu):
+- **Phương pháp quản lý ({{PROJECT_WORKFLOW_TYPE}})**: {{METHODOLOGY_GUIDANCE}}
 - **Workflow hiện hành ({{PROJECT_WORKFLOW_NAME}} - {{PROJECT_WORKFLOW_TYPE}})**: {{PROJECT_WORKFLOW_SUMMARY}}
   * Trạng thái khởi tạo mặc định: `{{PROJECT_INITIAL_STATUS}}`
   * Danh sách trạng thái hợp lệ: `{{PROJECT_WORKFLOW_STATUSES}}`

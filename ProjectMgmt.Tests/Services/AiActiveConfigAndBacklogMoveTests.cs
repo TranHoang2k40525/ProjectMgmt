@@ -541,4 +541,33 @@ public class AiActiveConfigAndBacklogMoveTests
         var donePrevIssue = await deliveryDb.Issues.SingleAsync(i => i.Id == doneIssueInPrevSprintId);
         Assert.Equal(prevCompletedSprintId, donePrevIssue.SprintId);
     }
+
+    [Fact]
+    public void ActiveConfig_FormatsDistinctMethodologyGuidance_ForKanbanAndScrum()
+    {
+        var kanban = new ProjectActiveConfig
+        {
+            WorkflowName = "Kanban đơn giản",
+            WorkflowType = "Kanban",
+            Statuses =
+            [
+                new(Guid.NewGuid(), "To Do", "ToDo", "#64748B", 1, true, false, false, false, null),
+                new(Guid.NewGuid(), "In Progress", "InProgress", "#3B82F6", 2, false, true, false, false, 4),
+                new(Guid.NewGuid(), "Done", "Done", "#10B981", 3, false, false, true, false, null)
+            ]
+        };
+        var scrum = new ProjectActiveConfig
+        {
+            WorkflowName = "Scrum chuẩn",
+            WorkflowType = "Scrum"
+        };
+
+        Assert.True(kanban.IsKanban);
+        Assert.False(scrum.IsKanban);
+        var kanbanGuide = kanban.FormatMethodologyGuidance();
+        Assert.Contains("PHƯƠNG PHÁP KANBAN", kanbanGuide);
+        Assert.Contains("In Progress (WIP <= 4)", kanbanGuide);
+        Assert.Contains("\"recommendedTarget\": \"backlog\"", kanbanGuide);
+        Assert.Contains("PHƯƠNG PHÁP SCRUM", scrum.FormatMethodologyGuidance());
+    }
 }

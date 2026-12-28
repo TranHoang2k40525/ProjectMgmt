@@ -83,6 +83,7 @@ export interface ProjectStatus {
   isActiveWork?: boolean;
   isCanceled?: boolean;
   orderIndex: number;
+  wipLimit?: number | null;
 }
 
 export interface ProjectPriority {
@@ -540,6 +541,24 @@ export class ProjectManagementService {
   /** Danh sách trạng thái của workflow đang áp dụng theo đúng thứ tự orderIndex */
   readonly orderedStatuses = computed(() => this.sortStatuses(this.projectStatuses()));
 
+  /** Cột bảng mặc định kèm WIP Limit của dự án hiện tại */
+  readonly boardColumns = signal<BoardColumn[]>([]);
+
+  /** Xác định dự án đang vận hành theo luồng liên tục Kanban thay vì chu kỳ Sprint Scrum */
+  readonly isKanbanProject = computed(() => {
+    const p = this.currentProject();
+    const candidates = [
+      p?.boardType,
+      p?.managementType,
+      p?.type,
+      p?.workflowTemplateId,
+      p?.workflowName,
+      p?.boardTabTitle,
+      p?.boardName
+    ];
+    return candidates.some(v => (v || '').toLowerCase().includes('kanban'));
+  });
+
   private sortStatuses(statuses: ProjectStatus[] | null | undefined): ProjectStatus[] {
     return [...(statuses ?? [])].sort((a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0));
   }
@@ -663,7 +682,7 @@ export class ProjectManagementService {
     this.workspaceLoading.set(true);
     if (!preserveSaveError) this.saveError.set(null);
     forkJoin({
-      data: this.http.get<{ workItems: WorkItem[]; sprints: Sprint[]; epics: EpicItem[]; statuses: ProjectStatus[]; myPermissions?: string[] }>(`${this.baseUrl}/projects/${projectId}/workspace`),
+      data: this.http.get<{ workItems: WorkItem[]; sprints: Sprint[]; epics: EpicItem[]; statuses: ProjectStatus[]; boardColumns?: BoardColumn[]; myPermissions?: string[] }>(`${this.baseUrl}/projects/${projectId}/workspace`),
       types: this.getIssueTypes(projectId),
       members: this.rbac.getProjectMembers(projectId).pipe(catchError(() => of({ members: [] }))),
       priorities: this.getProjectPriorities(projectId).pipe(catchError(() => of([]))),
@@ -711,7 +730,18 @@ export class ProjectManagementService {
           this.workItems.set(normalizedItems);
           this.sprints.set(data.sprints);
           this.epics.set(data.epics);
-          this.projectStatuses.set(this.sortStatuses(data.statuses));
+          const cols = data.boardColumns ?? [];
+          this.boardColumns.set(cols);
+          const wipByStatusId = new Map(cols.map(c => [String(c.statusId).toLowerCase(), c.wipLimit ?? null]));
+          const wipByName = new Map(cols.map(c => [(c.name || c.statusName || '').trim().toLowerCase(), c.wipLimit ?? null]));
+          const enrichedStatuses = (data.statuses ?? []).map(st => {
+            const matchedWip = wipByStatusId.get(String(st.id).toLowerCase())
+              ?? wipByName.get(st.name.trim().toLowerCase())
+              ?? st.wipLimit
+              ?? null;
+            return { ...st, wipLimit: matchedWip };
+          });
+          this.projectStatuses.set(this.sortStatuses(enrichedStatuses));
           if (Array.isArray(data.myPermissions)) {
             this.currentProjectPermissions.set(data.myPermissions);
           }

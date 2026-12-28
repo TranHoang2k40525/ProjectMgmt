@@ -92,6 +92,18 @@ public sealed class WorkItemsController(
         var views = await Views(issues);
         var sprints = await planning.Sprints.AsNoTracking().Where(s => s.ProjectId == projectId).OrderBy(s => s.OrderIndex).ToListAsync();
         var statuses = await planning.WorkflowStatuses.AsNoTracking().Where(s => s.ProjectId == projectId).OrderBy(s => s.OrderIndex).ToListAsync();
+        var defaultBoard = await planning.Boards.AsNoTracking()
+            .Where(b => b.ProjectId == projectId)
+            .OrderByDescending(b => b.IsDefault)
+            .ThenBy(b => b.CreatedAt)
+            .FirstOrDefaultAsync();
+        var boardColumns = defaultBoard != null
+            ? await planning.BoardColumns.AsNoTracking()
+                .Where(c => c.BoardId == defaultBoard.Id)
+                .OrderBy(c => c.OrderIndex)
+                .Select(c => new { c.Id, c.BoardId, c.StatusId, statusName = c.Name, c.Name, c.OrderIndex, c.WipLimit })
+                .ToListAsync()
+            : [];
         var myPermissions = new List<string>(WorkspacePermissionCodes.Length);
         foreach (var code in WorkspacePermissionCodes)
         {
@@ -100,7 +112,7 @@ public sealed class WorkItemsController(
                 myPermissions.Add(code);
             }
         }
-        return Ok(new { workItems = views, sprints = sprints.Select(s => SprintView(s, issues)), statuses, myPermissions,
+        return Ok(new { workItems = views, sprints = sprints.Select(s => SprintView(s, issues)), statuses, boardColumns, myPermissions,
             epics = issues.Where(i => views.Any(v => v.Id == i.Id && v.IssueType == "Epic")).Select(i => new { i.Id, name = i.Title, key = views.First(v => v.Id == i.Id).IssueKey, color = "indigo", i.Description, status = views.First(v => v.Id == i.Id).StatusName }) });
     }
 

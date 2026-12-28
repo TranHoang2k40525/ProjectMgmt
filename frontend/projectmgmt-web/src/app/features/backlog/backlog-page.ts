@@ -3,7 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ConnectedPosition, OverlayModule } from '@angular/cdk/overlay';
 import { DragDropModule, CdkDragDrop, moveItemInArray } from '@angular/cdk/drag-drop';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { RealtimeService } from '../../core/realtime/realtime.service';
 import { apiErrorMessage } from '../../core/http/api-error-message';
 import { gsap } from 'gsap';
@@ -28,7 +28,7 @@ import { AiDecomposeModalComponent } from './components/ai-decompose-modal/ai-de
 @Component({
   selector: 'app-backlog-page',
   standalone: true,
-  imports: [CommonModule, FormsModule, OverlayModule, DragDropModule, ContextMenuComponent, NoProjectStateComponent, AiDecomposeModalComponent],
+  imports: [CommonModule, FormsModule, OverlayModule, DragDropModule, RouterLink, ContextMenuComponent, NoProjectStateComponent, AiDecomposeModalComponent],
   templateUrl: './backlog-page.html',
   styleUrl: './backlog-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -53,6 +53,7 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
   private sprintChatUnsubscribe?: () => void;
 
   readonly projectMembers = computed(() => this.projectService.currentProject()?.members ?? []);
+  readonly isKanbanProject = this.projectService.isKanbanProject;
 
   readonly canManageSprints = this.projectService.canManageSprints;
   readonly canUseAiAssistant = this.projectService.canUseAiAssistant;

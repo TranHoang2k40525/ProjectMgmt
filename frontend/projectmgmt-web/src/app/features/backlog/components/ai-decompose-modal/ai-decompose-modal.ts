@@ -123,6 +123,7 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
   private readonly sanitizer = inject(DomSanitizer);
   private readonly excelDataService = inject(ExcelDataService);
   private loadingOlderGuard = false;
+  readonly isKanbanProject = this.projectManagementService.isKanbanProject;
 
   @ViewChild('promptTextarea') promptTextarea?: ElementRef<HTMLTextAreaElement>;
   @ViewChild('chatScrollBody') chatScrollBody?: ElementRef<HTMLElement>;
@@ -1740,9 +1741,10 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
   }
 
   useProjectSpecContext(): void {
-    this.promptInput.set(
-      `Phân tích tài liệu đặc tả trong Spec Hub của dự án ${this.projectName}, lập kế hoạch Sprint tiếp theo kèm Sprint Goal, phân rã Epics, Tasks, Subtasks kỹ thuật và phân bổ cho thành viên theo đúng năng lực.`
-    );
+    const prompt = this.isKanbanProject()
+      ? `Phân tích tài liệu đặc tả trong Spec Hub của dự án ${this.projectName}, đề xuất các thẻ công việc gọn nhẹ theo luồng Kanban, tôn trọng giới hạn WIP từng cột và phân bổ cho thành viên theo đúng năng lực.`
+      : `Phân tích tài liệu đặc tả trong Spec Hub của dự án ${this.projectName}, lập kế hoạch Sprint tiếp theo kèm Sprint Goal, phân rã Epics, Tasks, Subtasks kỹ thuật và phân bổ cho thành viên theo đúng năng lực.`;
+    this.promptInput.set(prompt);
     this.submitDecompose();
   }
 
@@ -2248,9 +2250,9 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
   getIntentLabel(intent?: string | null): string {
     switch (intent) {
       case 'sprint_plan':
-        return 'Lập kế hoạch Sprint';
+        return this.isKanbanProject() ? 'Hoạch định luồng Kanban' : 'Lập kế hoạch Sprint';
       case 'backlog_plan':
-        return 'Lập danh sách cho kho Backlog';
+        return this.isKanbanProject() ? 'Đề xuất thẻ lên Bảng Kanban' : 'Lập danh sách cho kho Backlog';
       case 'refine_proposal':
         return 'Điều chỉnh đề xuất';
       case 'project_qa':
@@ -2260,7 +2262,7 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
       case 'remove_tasks':
         return 'Gỡ / Xóa công việc';
       case 'push_backlog':
-        return 'Đẩy vào kho Backlog';
+        return this.isKanbanProject() ? 'Đưa lên Bảng Kanban' : 'Đẩy vào kho Backlog';
       case 'apply_sprint':
         return 'Áp dụng vào Sprint';
       case 'out_of_scope_refusal':
@@ -2484,17 +2486,21 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
         })
       );
       const committedCount = prop.tasks.length;
-      this.appendAssistantNote(
-        res.message ||
-        `Đã lưu ${res.createdTaskCount} công việc và ${res.createdSubtaskCount} việc con vào kho Product Backlog của dự án.`,
-        'push_backlog_done'
-      );
+      const targetMsg = this.isKanbanProject()
+        ? `Đã đưa ${res.createdTaskCount} thẻ việc và ${res.createdSubtaskCount} việc con lên Hàng đợi & Bảng Kanban của dự án.`
+        : (res.message || `Đã lưu ${res.createdTaskCount} công việc và ${res.createdSubtaskCount} việc con vào kho Product Backlog của dự án.`);
+      this.appendAssistantNote(targetMsg, 'push_backlog_done');
       // Các mục đã lưu thật vào dự án: dọn khỏi bảng đề xuất để không lưu trùng ở lượt sau
       this.proposal.set({ ...prop, tasks: [], totalStoryPoints: 0, totalEstimatedHours: 0 });
       this.persistProposalEdits();
       this.saveSession();
       this.dataChanged.emit();
-      this.toastService.show(`Đã đẩy ${committedCount} hạng mục vào kho Backlog.`, 'success');
+      this.toastService.show(
+        this.isKanbanProject()
+          ? `Đã đưa ${committedCount} thẻ việc lên Bảng Kanban.`
+          : `Đã đẩy ${committedCount} hạng mục vào kho Backlog.`,
+        'success'
+      );
     } catch (err: unknown) {
       const msg = apiErrorMessage(err, 'Không thể đẩy đề xuất vào kho Backlog.');
       this.errorMessage.set(msg);
