@@ -547,16 +547,16 @@ export class ProjectManagementService {
   /** Xác định dự án đang vận hành theo luồng liên tục Kanban thay vì chu kỳ Sprint Scrum */
   readonly isKanbanProject = computed(() => {
     const p = this.currentProject();
-    const candidates = [
-      p?.boardType,
-      p?.managementType,
-      p?.type,
+    const explicitType = (p?.boardType || p?.managementType || p?.type || '').trim().toLowerCase();
+    if (explicitType === 'kanban') return true;
+    if (explicitType === 'scrum') return false;
+    const fallbackCandidates = [
       p?.workflowTemplateId,
       p?.workflowName,
       p?.boardTabTitle,
       p?.boardName
     ];
-    return candidates.some(v => (v || '').toLowerCase().includes('kanban'));
+    return fallbackCandidates.some(v => (v || '').toLowerCase().includes('kanban'));
   });
 
   private sortStatuses(statuses: ProjectStatus[] | null | undefined): ProjectStatus[] {
@@ -775,6 +775,7 @@ export class ProjectManagementService {
         this.currentProject.update(p => ({
           ...p,
           type: finalType,
+          boardType: finalType,
           managementType: finalType,
           boardName: finalBoardName,
           boardTabTitle: finalTabTitle,
@@ -839,7 +840,52 @@ export class ProjectManagementService {
     const item = this.workItems().find(i => i.id === id);
     if (item) this.updateWorkItem({ ...item, ...changes });
   }
-  updateWorkItemStatus(id: string, statusName: string): void { this.patch(id, { statusName }); }
+  updateWorkItemStatus(id: string, statusName: string): void {
+    const item = this.workItems().find(i => i.id === id);
+    this.patch(id, { statusName });
+    if (item?.parentId) {
+      this.syncParentStatusLocally(item.parentId);
+    }
+  }
+
+  private syncParentStatusLocally(parentId: string): void {
+    const items = this.workItems();
+    const parent = items.find(i => i.id === parentId);
+    if (!parent) return;
+    const siblings = items.filter(i => i.parentId === parentId);
+    if (siblings.length === 0) return;
+
+    const statuses = this.orderedStatuses();
+    if (statuses.length === 0) return;
+    const isDone = (name: string) => this.isDoneStatusName(name);
+    const isActive = (name: string) => {
+      const n = (name || '').trim().toLowerCase();
+      const matched = statuses.find(s => s.name.trim().toLowerCase() === n);
+      if (matched) return !!matched.isActiveWork || (matched.category || '').trim().toLowerCase() === 'inprogress';
+      return n.includes('progress') || n.includes('review') || n.includes('testing') || n.includes('đang');
+    };
+
+    const doneCount = siblings.filter(s => isDone(s.statusName)).length;
+    const activeCount = siblings.filter(s => isActive(s.statusName)).length;
+    const allDone = doneCount === siblings.length;
+    const allTodo = doneCount === 0 && activeCount === 0;
+    const parentDone = isDone(parent.statusName);
+    const parentInit = !parentDone && !isActive(parent.statusName);
+
+    let nextStatus: ProjectStatus | undefined;
+    if (allDone && !parentDone) {
+      nextStatus = statuses.find(s => s.isDone || (s.category || '').toLowerCase() === 'done');
+    } else if (!allDone && !allTodo && (parentDone || parentInit)) {
+      nextStatus = statuses.find(s => s.isActiveWork || (s.category || '').toLowerCase() === 'inprogress');
+    } else if (allTodo && parentDone) {
+      nextStatus = statuses.find(s => s.isInitial) ?? statuses[0];
+    }
+    if (!nextStatus || nextStatus.name === parent.statusName) return;
+
+    const updatedParent: WorkItem = { ...parent, statusId: nextStatus.id, statusName: nextStatus.name, isDone: !!nextStatus.isDone };
+    this.workItems.update(list => list.map(i => i.id === parentId ? updatedParent : i));
+    if (this.activeDrawerTask()?.id === parentId) this.activeDrawerTask.set(updatedParent);
+  }
   updateWorkItemAssignee(id: string, assigneeName: string): void {
     const member = this.currentProject().members?.find(m => m.displayName === assigneeName);
     this.patch(id, { assigneeName, assigneeId: member?.userId, assigneeAvatar: member?.avatarUrl });

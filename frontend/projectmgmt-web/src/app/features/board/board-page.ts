@@ -94,13 +94,7 @@ export class BoardPage implements OnInit, AfterViewInit, OnDestroy {
     return 'Bảng Scrum';
   });
 
-  readonly isKanbanBoard = computed(() => {
-    const p = this.projectService.currentProject();
-    const title = this.boardTitle().toLowerCase();
-    const wName = (p?.workflowName || '').toLowerCase();
-    const tId = (p?.workflowTemplateId || '').toLowerCase();
-    return p?.boardType === 'Kanban' || p?.managementType === 'Kanban' || p?.type === 'Kanban' || title.includes('kanban') || wName.includes('kanban') || tId.includes('kanban');
-  });
+  readonly isKanbanBoard = computed(() => this.projectService.isKanbanProject());
 
   readonly currentWorkflowName = computed(() => this.boardTitle().replace(/^Bảng\s+/i, '').trim());
 
@@ -220,6 +214,44 @@ export class BoardPage implements OnInit, AfterViewInit, OnDestroy {
   readonly activeWipColumnsCount = computed(() =>
     this.boardColumns().filter(col => !!col.wipLimit && col.wipLimit > 0).length
   );
+
+  readonly kanbanActiveWipCards = computed(() =>
+    this.boardScopeItems().filter(i => {
+      const st = this.boardColumns().find(c => c.name.trim().toLowerCase() === (i.statusName || '').trim().toLowerCase());
+      return !this.isDoneStatus(i.statusName) && !i.isDone && !(st && 'isInitial' in st && st.isInitial);
+    }).length
+  );
+
+  readonly kanbanBlockedCount = computed(() =>
+    this.boardScopeItems().filter(i => !!i.isBlocked).length
+  );
+
+  getCardAgeDays(item: WorkItem): number {
+    if (!item.createdAt) return 0;
+    const ms = Date.now() - new Date(item.createdAt).getTime();
+    return Number.isNaN(ms) || ms < 0 ? 0 : Math.floor(ms / 86400000);
+  }
+
+  readonly kanbanAvgCardAgeDays = computed(() => {
+    const active = this.boardScopeItems().filter(i => !this.isDoneStatus(i.statusName) && !i.isDone);
+    if (active.length === 0) return 0;
+    return Math.round((active.reduce((sum, i) => sum + this.getCardAgeDays(i), 0) / active.length) * 10) / 10;
+  });
+
+  getWipPercent(count: number, wipLimit?: number | null): number {
+    if (!wipLimit || wipLimit <= 0) return 0;
+    return Math.min(100, Math.round((count / wipLimit) * 100));
+  }
+
+  readonly scrumSprintStats = computed(() => {
+    const sp = this.activeSprint();
+    if (!sp) return null;
+    const items = this.boardScopeItems();
+    const totalSp = items.reduce((s, i) => s + (i.storyPoints || 0), 0);
+    const doneSp = items.filter(i => this.isDoneStatus(i.statusName) || i.isDone).reduce((s, i) => s + (i.storyPoints || 0), 0);
+    const pct = totalSp > 0 ? Math.round((doneSp / totalSp) * 100) : 0;
+    return { totalSp, doneSp, pct, count: items.length };
+  });
 
   getTabCount(statusName: string): number {
     const normalized = statusName.trim().toLowerCase();

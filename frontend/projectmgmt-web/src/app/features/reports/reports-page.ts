@@ -111,11 +111,17 @@ import { NoProjectStateComponent } from '../../shared/components/no-project-stat
 
           <div class="burndown-chart h-64 w-full relative flex items-end justify-between pt-8 pb-6 px-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40 rounded-xl">
             <svg class="chart-svg chart-svg-desktop absolute inset-0 w-full h-full p-4 overflow-visible" viewBox="0 0 480 240" preserveAspectRatio="none">
+              <polygon fill="rgba(148,163,184,0.22)" [attr.points]="'48,204 ' + cfdTodoPoints() + ' 432,204'" />
+              <polygon fill="rgba(37,99,235,0.22)" [attr.points]="'48,204 ' + cfdWipPoints() + ' 432,204'" />
+              <polygon fill="rgba(16,185,129,0.28)" [attr.points]="'48,204 ' + cfdDonePoints() + ' 432,204'" />
               <polyline fill="none" stroke="#94a3b8" stroke-width="2.5" [attr.points]="cfdTodoPoints()" />
               <polyline fill="none" stroke="#2563eb" stroke-width="3" [attr.points]="cfdWipPoints()" />
               <polyline fill="none" stroke="#10b981" stroke-width="3" [attr.points]="cfdDonePoints()" />
             </svg>
             <svg class="chart-svg chart-svg-responsive absolute inset-0 w-full h-full p-4" viewBox="0 0 480 240" preserveAspectRatio="none" aria-hidden="true">
+              <polygon fill="rgba(148,163,184,0.22)" [attr.points]="'48,204 ' + cfdTodoPoints() + ' 432,204'" />
+              <polygon fill="rgba(37,99,235,0.22)" [attr.points]="'48,204 ' + cfdWipPoints() + ' 432,204'" />
+              <polygon fill="rgba(16,185,129,0.28)" [attr.points]="'48,204 ' + cfdDonePoints() + ' 432,204'" />
               <polyline fill="none" stroke="#94a3b8" stroke-width="2.5" [attr.points]="cfdTodoPoints()" />
               <polyline fill="none" stroke="#2563eb" stroke-width="3" [attr.points]="cfdWipPoints()" />
               <polyline fill="none" stroke="#10b981" stroke-width="3" [attr.points]="cfdDonePoints()" />

@@ -923,7 +923,7 @@
                   }
                   <select class="assignee-select" [ngModel]="task.assigneeName || ''"
                     (ngModelChange)="onAssigneeChange(task, $event)" aria-label="Chọn người xử lý">
-                    <option value="">Chưa gán</option>
+                    <option value="">{{ task.subtasks && task.subtasks.length > 0 ? 'Theo việc con' : 'Chưa gán' }}</option>
                     @for (m of members; track m.id) {
                     <option [value]="m.displayName">{{ m.displayName }}</option>
                     }
@@ -1238,7 +1238,7 @@
         <label class="meta-field">
           <span>NGƯỜI THỰC HIỆN</span>
           <select [ngModel]="detailTask.assigneeName || ''" (ngModelChange)="onAssigneeChange(detailTask, $event)">
-            <option value="">Chưa gán</option>
+            <option value="">{{ detailTask.subtasks && detailTask.subtasks.length > 0 ? 'Theo việc con' : 'Chưa gán' }}</option>
             @for (m of members; track m.id) {
             <option [value]="m.displayName">{{ m.displayName }}</option>
             }

@@ -496,9 +496,14 @@ export class SpecHubPageComponent implements OnInit {
         if (sectionNumberTokens.length > 0) {
           const lines = rawVal.split('\n');
           let charOffset = 0;
+          let inToc = false;
           for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
             const line = lines[lineIdx];
-            if (matchesNumberedHeading(line.trim())) {
+            const tLine = line.trim();
+            if (/^#{1,6}\s/.test(tLine)) inToc = /muc luc|table of contents/i.test(foldVi(tLine));
+            else if (/^-{3,}$/.test(tLine)) inToc = false;
+            const isTocEntry = inToc || tLine.includes('](#') || /\.{3,}\s*\d+$/.test(tLine);
+            if (!isTocEntry && matchesNumberedHeading(tLine)) {
               ta.focus();
               ta.setSelectionRange(charOffset, charOffset + line.length);
               ta.scrollTop = Math.max(0, ((lineIdx + 1) / Math.max(1, lines.length)) * ta.scrollHeight - 80);

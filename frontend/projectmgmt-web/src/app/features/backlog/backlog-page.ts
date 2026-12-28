@@ -54,6 +54,7 @@ export class BacklogPage implements OnInit, AfterViewInit, OnDestroy {
 
   readonly projectMembers = computed(() => this.projectService.currentProject()?.members ?? []);
   readonly isKanbanProject = this.projectService.isKanbanProject;
+  readonly showLegacySprints = signal<boolean>(false);
 
   readonly canManageSprints = this.projectService.canManageSprints;
   readonly canUseAiAssistant = this.projectService.canUseAiAssistant;

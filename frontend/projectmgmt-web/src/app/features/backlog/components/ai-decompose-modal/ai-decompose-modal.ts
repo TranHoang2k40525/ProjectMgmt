@@ -1074,23 +1074,37 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
       folded: string;
       isMarkdownHeading: boolean;
       isSectionOrBoldHeading: boolean;
+      isTocLine: boolean;
     }
 
     const lines: DocLineSpan[] = [];
     let pos = 0;
     let lineIdx = 0;
+    let insideToc = false;
     while (pos <= content.length) {
       const nextNl = content.indexOf('\n', pos);
       const rawEnd = nextNl >= 0 ? nextNl : content.length;
       const cleanEnd = rawEnd > pos && content[rawEnd - 1] === '\r' ? rawEnd - 1 : rawEnd;
       const rawLine = content.substring(pos, cleanEnd);
       const trimmed = rawLine.trim();
+      const foldedLine = this.foldViText(trimmed);
       const isMdHeading = /^#{1,6}\s+\S/.test(trimmed);
+      if (isMdHeading) {
+        insideToc = /^#{1,6}\s*(?:\d+\.\s*)?(?:muc luc|table of contents)\b/i.test(foldedLine);
+      } else if (/^-{3,}$/.test(trimmed)) {
+        insideToc = false;
+      }
+      const isTocEntry =
+        insideToc ||
+        /^(?:[-*+]\s+|\d+\.\s+)?\[.+?\]\(#[^)]+\)/.test(trimmed) ||
+        /\.{3,}\s*\d+$/.test(trimmed);
       const isSecOrBold =
-        isMdHeading ||
-        /^\*\*[^*]{3,120}\*\*/.test(trimmed) ||
-        /^(?:mục|phần|chương|điều|chuyên đề|bước|section|part|chapter)\s+(?:\d+|[ivxlcdm]+)\b/i.test(trimmed) ||
-        /^(?:\d+(?:\.\d+){0,2}|[IVXLCDM]{1,6})\s*[.:)\-–—]\s+\S/.test(trimmed);
+        !isTocEntry && (
+          isMdHeading ||
+          /^\*\*[^*]{3,120}\*\*/.test(trimmed) ||
+          /^(?:mục|phần|chương|điều|chuyên đề|bước|section|part|chapter)\s+(?:\d+|[ivxlcdm]+)\b/i.test(trimmed) ||
+          /^(?:\d+(?:\.\d+){0,2}|[IVXLCDM]{1,6})\s*[.:)\-–—]\s+\S/.test(trimmed)
+        );
 
       lines.push({
         index: lineIdx++,
@@ -1099,9 +1113,10 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
         raw: rawLine,
         trimmed,
         lower: trimmed.toLowerCase(),
-        folded: this.foldViText(trimmed),
-        isMarkdownHeading: isMdHeading,
+        folded: foldedLine,
+        isMarkdownHeading: isMdHeading && !isTocEntry,
         isSectionOrBoldHeading: isSecOrBold,
+        isTocLine: isTocEntry,
       });
 
       if (nextNl < 0) break;
@@ -1247,7 +1262,7 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
           `^${escapedNum}\\s*[.:)\\-–—]\\s+\\S+`,
           'i'
         );
-        const plainMatches = lines.filter((l) => l.trimmed.length > 0 && plainNumberedRegex.test(l.trimmed));
+        const plainMatches = lines.filter((l) => l.trimmed.length > 0 && !l.isTocLine && plainNumberedRegex.test(l.trimmed));
         if (plainMatches.length > 0) {
           plainMatches.sort((a, b) => scoreLineContext(b) - scoreLineContext(a));
           const best = plainMatches[0];
@@ -1266,7 +1281,10 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
       const phraseFolded = this.foldViText(phrase);
       if (phraseFolded.length < 3) continue;
 
-      const bodyHits = lines.filter(
+      const nonTocBodyHits = lines.filter(
+        (l) => l.trimmed.length > 0 && !l.isTocLine && (l.lower.includes(phraseLower) || l.folded.includes(phraseFolded))
+      );
+      const bodyHits = nonTocBodyHits.length > 0 ? nonTocBodyHits : lines.filter(
         (l) => l.trimmed.length > 0 && (l.lower.includes(phraseLower) || l.folded.includes(phraseFolded))
       );
       if (bodyHits.length > 0) {
@@ -1286,7 +1304,7 @@ export class AiDecomposeModalComponent implements OnInit, AfterViewInit, OnDestr
       let bestScore = 0;
 
       for (const line of lines) {
-        if (line.trimmed.length < 4 || /^[-=*_`]{3,}$/.test(line.trimmed)) continue;
+        if (line.trimmed.length < 4 || line.isTocLine || /^[-=*_`]{3,}$/.test(line.trimmed)) continue;
         const nextLine = lines[line.index + 1];
         const windowFolded = `${line.folded} ${nextLine?.folded || ''}`;
 

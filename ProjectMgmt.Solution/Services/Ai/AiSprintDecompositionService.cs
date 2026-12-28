@@ -776,6 +776,7 @@ public class AiSprintDecompositionService : IAiSprintDecompositionService
         var sw = Stopwatch.StartNew();
         var relevantDocs = string.Empty;
         var specHubExcerpts = new System.Text.StringBuilder();
+        var readDocContentsById = new Dictionary<Guid, string>();
         var projectDocsList = new List<(Guid Id, string Name)>();
         string? backlogStories = null;
         string? sprintHistory = null;
@@ -900,7 +901,8 @@ public class AiSprintDecompositionService : IAiSprintDecompositionService
 
                     if (!string.IsNullOrWhiteSpace(docJson))
                     {
-                        var snippet = docJson.Length > 8000 ? docJson[..8000] + "..." : docJson;
+                        readDocContentsById[doc.Id] = ExtractDocTextFromToolJson(docJson);
+                        var snippet = docJson.Length > 12000 ? docJson[..12000] + "..." : docJson;
                         specHubExcerpts.AppendLine($"--- Tài liệu Spec Hub: {doc.Name} ---");
                         specHubExcerpts.AppendLine(InputGuardrail.Sanitize(snippet).SanitizedText);
                     }
@@ -1282,7 +1284,7 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
 
         var rawAiOutput = responseContentBuilder.ToString();
         _logger.LogInformation("[AiSprintDecomposition] Phản hồi thô từ LLM đạt {Length} ký tự. Bắt đầu phân tích cấu trúc.", rawAiOutput.Length);
-        var proposal = ParseAiOutputToProposal(rawAiOutput, sessionId, scope.ProjectId, targetSprintId, sanitizedDoc, sanitizedPrompt, projectDocsList, activeConfig, intent == "refine_proposal" ? existingProposal : null);
+        var proposal = ParseAiOutputToProposal(rawAiOutput, sessionId, scope.ProjectId, targetSprintId, sanitizedDoc, sanitizedPrompt, projectDocsList, activeConfig, intent == "refine_proposal" ? existingProposal : null, readDocContentsById);
         foreach (var pw in pipelineWarnings)
         {
             if (!proposal.Warnings.Contains(pw, StringComparer.Ordinal))
@@ -1591,11 +1593,12 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
         string? userPrompt = null,
         IReadOnlyList<(Guid Id, string Name)>? availableDocs = null,
         ProjectActiveConfig? activeConfig = null,
-        AiSprintProposalDto? preserveOnFailure = null)
+        AiSprintProposalDto? preserveOnFailure = null,
+        IReadOnlyDictionary<Guid, string>? docContentsById = null)
     {
         var parsed = TryParseAiOutputToProposal(
             rawJson, sessionId, projectId, targetSprintId, sourceDoc,
-            availableDocs, activeConfig, preserveOnFailure);
+            availableDocs, activeConfig, preserveOnFailure, docContentsById);
         if (parsed != null)
         {
             return parsed;
@@ -1620,7 +1623,8 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
         string sourceDoc,
         IReadOnlyList<(Guid Id, string Name)>? availableDocs = null,
         ProjectActiveConfig? activeConfig = null,
-        AiSprintProposalDto? preserveOnFailure = null)
+        AiSprintProposalDto? preserveOnFailure = null,
+        IReadOnlyDictionary<Guid, string>? docContentsById = null)
     {
         const string truncationWarning = "Tài liệu có quy mô lớn nên một phần danh sách cuối đã được tự động gói gọn để đảm bảo giới hạn Token; bạn có thể yêu cầu Trợ Lý AI phân rã tiếp phần còn lại trong lượt chat kế tiếp.";
         var wasRepairedFromTruncation = false;
@@ -1818,7 +1822,9 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                             var (normalizedTaskDocId, normalizedTaskCites) = NormalizeSpecHubCitations(
                                 taskDto.DocumentCitations,
                                 availableDocs,
-                                fallbackDocIndex: -1);
+                                fallbackDocIndex: -1,
+                                docContentsById: docContentsById,
+                                topicHint: $"{taskDto.Title} {taskDto.Description}");
                             taskDto.DocumentId = normalizedTaskDocId;
                             taskDto.DocumentCitations = normalizedTaskCites;
 
@@ -1858,7 +1864,7 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
 
                                         var subRawCites = ParseCitationArray(sObj["documentCitations"] ?? sObj["citations"]);
                                         var (subDocId, subNormCites) = subRawCites.Count > 0
-                                            ? NormalizeSpecHubCitations(subRawCites, availableDocs, fallbackDocIndex: -1)
+                                            ? NormalizeSpecHubCitations(subRawCites, availableDocs, fallbackDocIndex: -1, docContentsById: docContentsById, topicHint: $"{subTitle} {sObj["description"]?.GetValue<string>()}")
                                             : (taskDto.DocumentId, taskDto.DocumentCitations.ToList());
                                         if (subDocId == null && taskDto.DocumentId != null && subNormCites.Count == 0)
                                         {
@@ -1879,7 +1885,7 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                                             RawRiskReduction = ParseSubOptionalFib("rawRiskReduction"),
                                             Priority = activeConfig != null ? activeConfig.ResolvePriorityName(subRawPriority) : subRawPriority,
                                             Status = activeConfig != null ? activeConfig.ResolveStatusName(subRawStatus) : subRawStatus,
-                                            AssigneeName = sObj["assigneeName"]?.GetValue<string>() ?? taskDto.AssigneeName,
+                                            AssigneeName = sObj["assigneeName"]?.GetValue<string>(),
                                             Description = SafeText(sObj["description"]?.GetValue<string>(), $"Triển khai {subTitle} theo đặc tả kỹ thuật."),
                                             DocumentId = subDocId,
                                             DocumentCitations = subNormCites,
@@ -3326,34 +3332,15 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                         }
                     }
 
-                    // Ưu tiên Lead/PM sở hữu Story cha nếu có mặt trong team và không phải Viewer; ngược lại chọn người gánh phần lớn giờ subtask
-                    var leadOwner = projectLeadUserId.HasValue
-                        ? members.FirstOrDefault(m => m.UserId == projectLeadUserId.Value)
-                        : null;
-                    if (leadOwner != null && members.Count > 1)
-                    {
-                        task.AssigneeUserId = leadOwner.UserId;
-                        task.AssigneeName = leadOwner.DisplayName;
-                        task.AiRationale = AppendRationaleSegment(
-                            task.AiRationale,
-                            $"Lý do chọn {leadOwner.DisplayName} (Lead/PM): điều phối tổng thể Story cha, các việc con được OR-Tools CP-SAT phân bổ theo chuyên môn (tải đỉnh nhóm {plan.MaxMemberLoadPercent}%).",
-                            "CP-SAT");
-                    }
-                    else
-                    {
-                        var primaryOwner = task.Subtasks
-                            .Where(s => s.AssigneeUserId.HasValue)
-                            .GroupBy(s => s.AssigneeUserId!.Value)
-                            .OrderByDescending(g => g.Sum(s => s.EstimatedHours))
-                            .Select(g => members.FirstOrDefault(m => m.UserId == g.Key))
-                            .FirstOrDefault() ?? members[0];
-                        task.AssigneeUserId = primaryOwner.UserId;
-                        task.AssigneeName = primaryOwner.DisplayName;
-                        task.AiRationale = AppendRationaleSegment(
-                            task.AiRationale,
-                            $"Lý do chọn {primaryOwner.DisplayName}: đảm nhận khối lượng giờ việc con lớn nhất trong Story (điều phối OR-Tools CP-SAT, tải đỉnh nhóm {plan.MaxMemberLoadPercent}%).",
-                            "CP-SAT");
-                    }
+                    // Chuẩn Agile/Scrum thực tế: KHÔNG dồn Story cha có việc con về cho Lead/PM (tránh double-count tải).
+                    // Để Story/Task cha không gán cứng cá nhân (Assignee = null); trách nhiệm thực thi phân đều qua từng Sub-task
+                    // bởi OR-Tools CP-SAT, và trạng thái Done của cha tự động đồng bộ khi toàn bộ việc con hoàn thành.
+                    task.AssigneeUserId = null;
+                    task.AssigneeName = null;
+                    task.AiRationale = AppendRationaleSegment(
+                        task.AiRationale,
+                        $"Không gán cứng 1 cá nhân cho công việc cha (chuẩn Agile/Scrum): {task.Subtasks.Count} việc con đã được OR-Tools CP-SAT phân đều theo kỹ năng & quỹ giờ (tải đỉnh nhóm {plan.MaxMemberLoadPercent}%). Trạng thái Done của cha tự động cập nhật khi toàn bộ việc con hoàn tất.",
+                        "CP-SAT");
                 }
                 else if (task.AssigneeUserId == null || task.AssigneeUserId == Guid.Empty)
                 {
@@ -3696,10 +3683,106 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
         return [];
     }
 
+    private static string ExtractDocTextFromToolJson(string docJson)
+    {
+        try
+        {
+            using var parsed = JsonDocument.Parse(docJson);
+            if (parsed.RootElement.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var key in new[] { "content", "Content", "text", "Text", "body" })
+                {
+                    if (parsed.RootElement.TryGetProperty(key, out var prop) && prop.ValueKind == JsonValueKind.String)
+                        return prop.GetString() ?? docJson;
+                }
+            }
+        }
+        catch { }
+        return docJson;
+    }
+
+    private static string? SnapCitationToRealHeading(string fileName, string rawCite, string docContent, string? topicHint)
+    {
+        if (string.IsNullOrWhiteSpace(docContent)) return rawCite;
+        var headings = new List<string>();
+        bool insideToc = false;
+        foreach (var rawLine in docContent.Split('\n'))
+        {
+            var line = rawLine.Trim().TrimEnd('\r');
+            if (line.Length < 4 || line.Length > 160) continue;
+            var lower = line.ToLowerInvariant();
+            if (line.StartsWith('#'))
+            {
+                insideToc = lower.Contains("mục lục") || lower.Contains("muc luc") || lower.Contains("table of contents");
+                if (!insideToc)
+                {
+                    var cleanH = line.TrimStart('#', ' ', '*').TrimEnd('*', ' ').Trim();
+                    if (cleanH.Length >= 4) headings.Add(cleanH);
+                }
+                continue;
+            }
+            if (line.StartsWith("---")) { insideToc = false; continue; }
+            if (insideToc || (line.Contains("](#") && line.Contains('['))) continue;
+            if (System.Text.RegularExpressions.Regex.IsMatch(line, @"^(?:\*\*)?(?:\d+(?:\.\d+){0,2}[.:)]\s+|(?:mục|phần|chương)\s+(?:\d+|[IVXLCDM]+)\b)", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+            {
+                var cleanH = line.Trim('*', ' ').Trim();
+                if (cleanH.Length >= 4 && !cleanH.Contains("...")) headings.Add(cleanH);
+            }
+        }
+        if (headings.Count == 0) return rawCite;
+
+        var parts = rawCite.Split(new[] { " - ", " – ", " — " }, 2, StringSplitOptions.TrimEntries);
+        var sectionText = parts.Length > 1 ? parts[1] : string.Empty;
+
+        static HashSet<string> Tokens(string? s)
+        {
+            var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (string.IsNullOrWhiteSpace(s)) return set;
+            var norm = s.ToLowerInvariant().Normalize(System.Text.NormalizationForm.FormD);
+            var sb = new System.Text.StringBuilder(norm.Length);
+            foreach (var ch in norm)
+            {
+                var cat = System.Globalization.CharUnicodeInfo.GetUnicodeCategory(ch);
+                if (cat != System.Globalization.UnicodeCategory.NonSpacingMark)
+                    sb.Append(ch == 'đ' ? 'd' : ch);
+            }
+            foreach (var w in System.Text.RegularExpressions.Regex.Split(sb.ToString(), @"[^a-z0-9.]+"))
+            {
+                if (w.Length >= 2) set.Add(w);
+            }
+            return set;
+        }
+
+        var secTokens = Tokens(sectionText);
+        var topicTokens = Tokens(topicHint);
+
+        // If cited section already matches a real heading well, snap to exact canonical heading text
+        string? bestHeading = null;
+        double bestScore = 0;
+        foreach (var h in headings)
+        {
+            var hTokens = Tokens(h);
+            var secHits = secTokens.Count(t => hTokens.Contains(t));
+            var topicHits = topicTokens.Count(t => hTokens.Contains(t));
+            var score = secHits * 2.5 + topicHits * 1.6;
+            if (score > bestScore)
+            {
+                bestScore = score;
+                bestHeading = h;
+            }
+        }
+
+        return bestHeading != null && bestScore >= 2.5
+            ? $"{fileName} - {bestHeading}"
+            : rawCite;
+    }
+
     private static (Guid? DocId, List<string> Citations) NormalizeSpecHubCitations(
         IReadOnlyList<string>? rawCitations,
         IReadOnlyList<(Guid Id, string Name)>? availableDocs,
-        int fallbackDocIndex)
+        int fallbackDocIndex,
+        IReadOnlyDictionary<Guid, string>? docContentsById = null,
+        string? topicHint = null)
     {
         var clean = rawCitations?
             .Select(InputGuardrail.StripUnsafeHtmlOrScript)
@@ -3733,7 +3816,10 @@ Hãy phân tích và trả về đúng cấu trúc JSON SprintProposal.";
                 if (matched != default)
                 {
                     matchedDocId ??= matched.Id;
-                    verified.Add(cite);
+                    var finalCite = docContentsById != null && docContentsById.TryGetValue(matched.Id, out var docContent)
+                        ? (SnapCitationToRealHeading(matched.Name, cite, docContent, topicHint) ?? cite)
+                        : cite;
+                    verified.Add(finalCite);
                 }
                 else if (!LooksLikeSpecFileRef(cite))
                 {

@@ -570,4 +570,159 @@ public class AiActiveConfigAndBacklogMoveTests
         Assert.Contains("\"recommendedTarget\": \"backlog\"", kanbanGuide);
         Assert.Contains("PHƯƠNG PHÁP SCRUM", scrum.FormatMethodologyGuidance());
     }
+
+    [Fact]
+    public async Task ExecutePipelineAsync_ParentStoryWithSubtasks_ShouldRemainUnassigned_NotDumpedToLead()
+    {
+        var suffix = Guid.NewGuid().ToString("N");
+        await using var planningDb = new TestPlanningDbContext(new DbContextOptionsBuilder<PlanningDbContext>().UseInMemoryDatabase($"NoLead_Plan_{suffix}").Options);
+        await using var identityDb = new TestIdentityDbContext(new DbContextOptionsBuilder<IdentityExperienceDbContext>().UseInMemoryDatabase($"NoLead_Id_{suffix}").Options);
+        await using var deliveryDb = new TestDeliveryDbContext(new DbContextOptionsBuilder<DeliveryIntelligenceDbContext>().UseInMemoryDatabase($"NoLead_Del_{suffix}").Options);
+
+        var orgId = Guid.NewGuid();
+        var projectId = Guid.NewGuid();
+        var leadId = Guid.NewGuid();
+        var devId = Guid.NewGuid();
+        var qaId = Guid.NewGuid();
+
+        planningDb.Projects.Add(new Project { Id = projectId, OrgId = orgId, Name = "NoLead Demo", ProjectKey = "NLD", LeadUserId = leadId });
+        planningDb.IssueTypes.AddRange(
+            new IssueType { Id = Guid.NewGuid(), ProjectId = projectId, Name = "Story", OrderIndex = 1 },
+            new IssueType { Id = Guid.NewGuid(), ProjectId = projectId, Name = "Task", OrderIndex = 2 },
+            new IssueType { Id = Guid.NewGuid(), ProjectId = projectId, Name = "Sub-task", IsSubtask = true, OrderIndex = 3 }
+        );
+        planningDb.WorkflowStatuses.AddRange(
+            new WorkflowStatus { Id = Guid.NewGuid(), ProjectId = projectId, Name = "To Do", Category = "ToDo", IsInitial = true, OrderIndex = 1 },
+            new WorkflowStatus { Id = Guid.NewGuid(), ProjectId = projectId, Name = "In Progress", Category = "InProgress", IsActiveWork = true, OrderIndex = 2 },
+            new WorkflowStatus { Id = Guid.NewGuid(), ProjectId = projectId, Name = "Done", Category = "Done", IsDone = true, OrderIndex = 3 }
+        );
+
+        var pmRoleId = Guid.NewGuid();
+        var devRoleId = Guid.NewGuid();
+        var qaRoleId = Guid.NewGuid();
+        identityDb.Roles.AddRange(
+            new Role { Id = pmRoleId, Name = "ProjectManager" },
+            new Role { Id = devRoleId, Name = "Developer" },
+            new Role { Id = qaRoleId, Name = "QA" }
+        );
+        identityDb.UserRoles.AddRange(
+            new UserRole { UserId = leadId, RoleId = pmRoleId, ScopeType = "Project", ScopeId = projectId },
+            new UserRole { UserId = devId, RoleId = devRoleId, ScopeType = "Project", ScopeId = projectId },
+            new UserRole { UserId = qaId, RoleId = qaRoleId, ScopeType = "Project", ScopeId = projectId }
+        );
+
+        identityDb.Users.AddRange(
+            new User { Id = leadId, Email = "lead@example.com", NormalizedEmail = "LEAD@EXAMPLE.COM", PasswordHash = "H", SecurityStamp = Guid.NewGuid(), IsActive = true, IsEmailVerified = true },
+            new User { Id = devId, Email = "dev@example.com", NormalizedEmail = "DEV@EXAMPLE.COM", PasswordHash = "H", SecurityStamp = Guid.NewGuid(), IsActive = true, IsEmailVerified = true },
+            new User { Id = qaId, Email = "qa@example.com", NormalizedEmail = "QA@EXAMPLE.COM", PasswordHash = "H", SecurityStamp = Guid.NewGuid(), IsActive = true, IsEmailVerified = true }
+        );
+        identityDb.UserProfiles.AddRange(
+            new UserProfile { Id = Guid.NewGuid(), UserId = leadId, DisplayName = "Trưởng Nhóm", JobTitle = "Project Manager", Bio = "Quản lý" },
+            new UserProfile { Id = Guid.NewGuid(), UserId = devId, DisplayName = "Kỹ Sư Backend", JobTitle = "Backend Developer", Bio = "C# ASP.NET Core" },
+            new UserProfile { Id = Guid.NewGuid(), UserId = qaId, DisplayName = "Chuyên Viên QA", JobTitle = "QA Tester", Bio = "Testing Automation" }
+        );
+
+        await planningDb.SaveChangesAsync();
+        await identityDb.SaveChangesAsync();
+        await deliveryDb.SaveChangesAsync();
+
+        var aiJson = JsonSerializer.Serialize(new
+        {
+            sprintGoal = "Triển khai tính năng xác thực hai lớp",
+            rationale = "Phân rã chuẩn Agile/Scrum không dồn Story cha cho Lead.",
+            tasks = new[]
+            {
+                new
+                {
+                    id = "task_01",
+                    title = "Là người dùng, tôi muốn bật xác thực hai lớp",
+                    description = "Story cha có việc con",
+                    type = "Story",
+                    priority = "High",
+                    storyPoints = 5,
+                    estimatedHours = 12,
+                    assigneeName = "Trưởng Nhóm",
+                    subtasks = new[]
+                    {
+                        new { id = "sub_01", title = "[Backend] Xây dựng API OTP", role = "Backend", description = "Tạo API xác thực", priority = "High", storyPoints = 3, estimatedHours = 8 },
+                        new { id = "sub_02", title = "[QA] Kiểm thử luồng OTP", role = "QA", description = "Kiểm thử tích hợp", priority = "Medium", storyPoints = 2, estimatedHours = 4 }
+                    }
+                }
+            }
+        });
+
+        var service = new AiSprintDecompositionService(
+            new CapturingAiClient(_ => aiJson),
+            new NoOpVectorSearch(),
+            new NoOpTraceService(),
+            planningDb,
+            new SpecHubTools(planningDb, new NoOpSpecHubStorage(), NullLogger<SpecHubTools>.Instance),
+            new BacklogTools(deliveryDb, planningDb),
+            new SprintTools(planningDb, deliveryDb),
+            new TeamTools(planningDb, identityDb),
+            new PromptTemplateService(NullLogger<PromptTemplateService>.Instance),
+            NullLogger<AiSprintDecompositionService>.Instance);
+
+        AiSprintProposalDto? proposal = null;
+        await service.ExecutePipelineAsync(
+            sessionId: "no_lead_session_01",
+            scope: new ProjectScopeContext(orgId, projectId, leadId),
+            targetSprintId: null,
+            extractedDocumentContent: "Đặc tả xác thực OTP.",
+            userPrompt: "Phân rã tính năng xác thực hai lớp",
+            onStepProgress: (_, _, _, _, _) => Task.CompletedTask,
+            onToolCall: (_, _, _, _) => Task.CompletedTask,
+            onThoughtDelta: _ => Task.CompletedTask,
+            onProposalReady: p => { proposal = p; return Task.CompletedTask; });
+
+        Assert.NotNull(proposal);
+        var parentStory = Assert.Single(proposal.Tasks);
+        Assert.Null(parentStory.AssigneeUserId);
+        Assert.Null(parentStory.AssigneeName);
+        Assert.Contains("Không gán cứng 1 cá nhân", parentStory.AiRationale ?? string.Empty);
+        Assert.All(parentStory.Subtasks, s =>
+        {
+            Assert.NotNull(s.AssigneeUserId);
+            Assert.False(string.IsNullOrWhiteSpace(s.AssigneeName));
+        });
+    }
+
+    [Fact]
+    public void SnapCitationToRealHeading_SkipsTocAndMatchesRealSection()
+    {
+        var method = typeof(AiSprintDecompositionService).GetMethod(
+            "SnapCitationToRealHeading",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+        Assert.NotNull(method);
+
+        var markdown = """
+            # Tài liệu đặc tả hệ thống
+
+            ## Mục lục
+            - [1. Tổng quan](#tong-quan)
+            - [2. Xác thực người dùng](#xac-thuc)
+            - [3. Bảng Kanban và WIP Limit](#kanban-wip)
+
+            ---
+
+            ## 1. Tổng quan
+            Mô tả chung về nền tảng.
+
+            ## 2. Xác thực người dùng
+            Chi tiết JWT và phiên đăng nhập.
+
+            ## 3. Bảng Kanban và WIP Limit
+            Quy định giới hạn WIP và cảnh báo vượt ngưỡng trên từng cột.
+            """;
+
+        var snapped = method!.Invoke(null, new object?[]
+        {
+            "SRS_System.md",
+            "SRS_System.md - Mục lục",
+            markdown,
+            "Cấu hình cảnh báo WIP Limit trên bảng Kanban"
+        }) as string;
+
+        Assert.Equal("SRS_System.md - 3. Bảng Kanban và WIP Limit", snapped);
+    }
 }

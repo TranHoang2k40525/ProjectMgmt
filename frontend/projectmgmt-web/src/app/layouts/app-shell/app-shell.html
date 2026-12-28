@@ -538,6 +538,19 @@
         </a>
         }
       </div>
+      <div class="hidden md:flex items-center shrink-0">
+        @if (projectService.isKanbanProject()) {
+        <span class="px-2.5 py-1 rounded-full text-[11px] font-bold tracking-wide bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 border border-blue-200 dark:border-blue-800 flex items-center gap-1" title="Chế độ dòng chảy liên tục Kanban với kiểm soát WIP">
+          <span class="w-1.5 h-1.5 rounded-full bg-blue-600"></span>
+          <span>KANBAN · FLOW</span>
+        </span>
+        } @else {
+        <span class="px-2.5 py-1 rounded-full text-[11px] font-bold tracking-wide bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1" title="Chế độ lặp theo chu kỳ Sprint Scrum">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>
+          <span>SCRUM · SPRINT</span>
+        </span>
+        }
+      </div>
 
     </div>
     }

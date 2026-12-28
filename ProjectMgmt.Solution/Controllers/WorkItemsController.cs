@@ -277,8 +277,92 @@ public sealed class WorkItemsController(
             if (label is null) { label = new Label { Id = Guid.NewGuid(), ProjectId = projectId, Name = name, ColorHex = "#DFE1E6" }; delivery.Labels.Add(label); }
             if (!links.Any(link => link.LabelId == label.Id)) delivery.IssueLabels.Add(new IssueLabel { IssueId = issue.Id, LabelId = label.Id });
         }
-        await delivery.SaveChangesAsync(); await transaction.CommitAsync();
+        await delivery.SaveChangesAsync();
+        if (issue.ParentId.HasValue)
+        {
+            await SyncParentStatusFromSubtasksAsync(issue.ParentId.Value, projectId, changedAt);
+        }
+        await transaction.CommitAsync();
         return Ok((await Views([issue])).Single());
+    }
+
+    /// <summary>
+    /// Đồng bộ tự động trạng thái công việc cha (Story/Task) từ tập việc con (Sub-task):
+    /// - Tất cả việc con Done -> cha tự chuyển Done.
+    /// - Có việc con đang thực thi hoặc pha trộn Done/To Do -> cha tự chuyển In Progress.
+    /// - Tất cả việc con quay lại To Do khi cha đang Done -> cha mở lại về Initial (To Do).
+    /// </summary>
+    private async Task SyncParentStatusFromSubtasksAsync(Guid parentId, Guid projectId, DateTime changedAt)
+    {
+        var parent = await delivery.Issues.SingleOrDefaultAsync(i => i.Id == parentId && i.ProjectId == projectId && !i.IsDeleted);
+        if (parent is null) return;
+
+        var siblingStatusIds = await delivery.Issues.AsNoTracking()
+            .Where(i => i.ParentId == parentId && i.ProjectId == projectId && !i.IsDeleted)
+            .Select(i => i.StatusId)
+            .ToListAsync();
+        if (siblingStatusIds.Count == 0) return;
+
+        var allStatuses = await planning.WorkflowStatuses.AsNoTracking()
+            .Where(s => s.ProjectId == projectId)
+            .OrderBy(s => s.OrderIndex)
+            .ToListAsync();
+        if (allStatuses.Count == 0) return;
+
+        var statusById = allStatuses.ToDictionary(s => s.Id);
+        bool IsDoneStatus(WorkflowStatus s) => s.IsDone || string.Equals(s.Category, "Done", StringComparison.OrdinalIgnoreCase);
+        bool IsActiveStatus(WorkflowStatus s) => s.IsActiveWork || string.Equals(s.Category, "InProgress", StringComparison.OrdinalIgnoreCase);
+
+        var doneCount = siblingStatusIds.Count(sid => statusById.TryGetValue(sid, out var st) && IsDoneStatus(st));
+        var activeCount = siblingStatusIds.Count(sid => statusById.TryGetValue(sid, out var st) && IsActiveStatus(st));
+        var allDone = doneCount == siblingStatusIds.Count;
+        var allTodo = doneCount == 0 && activeCount == 0;
+
+        statusById.TryGetValue(parent.StatusId, out var currentParentStatus);
+        var parentIsDone = currentParentStatus != null && IsDoneStatus(currentParentStatus);
+        var parentIsInitial = currentParentStatus != null && !IsDoneStatus(currentParentStatus) && !IsActiveStatus(currentParentStatus);
+
+        WorkflowStatus? targetParentStatus = null;
+        string? autoReason = null;
+
+        if (allDone && !parentIsDone)
+        {
+            targetParentStatus = allStatuses.FirstOrDefault(IsDoneStatus);
+            autoReason = $"Tự động hoàn thành do tất cả {siblingStatusIds.Count} việc con đã Done";
+        }
+        else if (!allDone && !allTodo && (parentIsDone || parentIsInitial))
+        {
+            targetParentStatus = allStatuses.FirstOrDefault(IsActiveStatus);
+            autoReason = parentIsDone
+                ? "Tự động mở lại sang Đang thực thi do vẫn còn việc con chưa hoàn thành"
+                : "Tự động chuyển sang Đang thực thi do có việc con đã bắt đầu";
+        }
+        else if (allTodo && parentIsDone)
+        {
+            targetParentStatus = allStatuses.FirstOrDefault(s => s.IsInitial) ?? allStatuses.FirstOrDefault();
+            autoReason = "Tự động mở lại về trạng thái khởi tạo do toàn bộ việc con ở trạng thái chờ";
+        }
+
+        if (targetParentStatus is null || targetParentStatus.Id == parent.StatusId) return;
+
+        var prevStatusId = parent.StatusId;
+        var prevCategory = currentParentStatus?.Category;
+        parent.StatusId = targetParentStatus.Id;
+        IssueStatusRules.Apply(parent, IsDoneStatus(targetParentStatus), IsActiveStatus(targetParentStatus), changedAt);
+        delivery.ActivityLogs.Add(new ActivityLog
+        {
+            Id = Guid.NewGuid(),
+            IssueId = parent.Id,
+            UserId = access.UserId,
+            Action = "AutoStatusRollup",
+            FieldName = "Status",
+            OldValue = currentParentStatus?.Name,
+            NewValue = string.IsNullOrWhiteSpace(autoReason) ? targetParentStatus.Name : $"{targetParentStatus.Name} ({autoReason})",
+            Source = "System",
+            CreatedAt = changedAt
+        });
+        await historyRecorder.RecordStatusAsync(parent, prevStatusId, prevCategory, targetParentStatus.Id, targetParentStatus.Category, access.UserId, changedAt);
+        await delivery.SaveChangesAsync();
     }
 
     private Task<bool> accessFor(Guid userId, Guid projectId) => permissionEvaluator.IsProjectMemberAsync(userId, projectId);
