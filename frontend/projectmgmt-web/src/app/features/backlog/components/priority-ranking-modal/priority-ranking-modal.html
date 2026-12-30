@@ -1,0 +1,349 @@
+<div class="prio-modal-backdrop" role="presentation" (click)="closeModal.emit()">
+  <section class="prio-modal-shell" role="dialog" aria-modal="true" aria-labelledby="prio-modal-title" (click)="$event.stopPropagation()">
+    <!-- Header -->
+    <header class="prio-modal-header">
+      <div class="header-left">
+        <span class="header-icon">
+          <span class="material-symbols-outlined" aria-hidden="true">balance</span>
+        </span>
+        <div>
+          <h2 id="prio-modal-title">Xếp hạng Ưu tiên Đa tiêu chí (BWM + TOPSIS)</h2>
+          <p class="header-sub">
+            @if (bwmConfig(); as cfg) {
+              <span>Độ nhất quán CR^I = <strong>{{ cfg.inputConsistencyRatio | number:'1.4-4' }}</strong></span>
+              <span class="status-pill" [class.is-ok]="cfg.isConsistent" [class.is-warn]="!cfg.isConsistent">
+                <span class="material-symbols-outlined text-[14px]" aria-hidden="true">{{ cfg.isConsistent ? 'verified' : 'warning' }}</span>
+                <span>{{ cfg.isConsistent ? 'Đạt chuẩn <= 0.10' : 'Cần điều chỉnh' }}</span>
+              </span>
+            } @else {
+              <span>Đang tải cấu hình...</span>
+            }
+          </p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button type="button" class="btn-secondary-compact" (click)="loadHandCalculationPreset()" title="Nạp bộ 4 task mẫu để đối chiếu giải tay">
+          <span class="material-symbols-outlined" aria-hidden="true">calculate</span>
+          <span>Nạp mẫu Giải tay</span>
+        </button>
+        <button type="button" class="btn-icon-close" aria-label="Đóng cửa sổ" (click)="closeModal.emit()">
+          <span class="material-symbols-outlined" aria-hidden="true">close</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Tabs -->
+    <nav class="prio-tabs" aria-label="Chế độ BWM và TOPSIS">
+      <button type="button" class="prio-tab" [class.is-active]="activeTab() === 'ranking'" (click)="activeTab.set('ranking')">
+        <span class="material-symbols-outlined" aria-hidden="true">leaderboard</span>
+        <span>Bảng xếp hạng TOPSIS</span>
+      </button>
+      <button type="button" class="prio-tab" [class.is-active]="activeTab() === 'bwm'" (click)="activeTab.set('bwm')">
+        <span class="material-symbols-outlined" aria-hidden="true">tune</span>
+        <span>Cấu hình Trọng số BWM</span>
+      </button>
+    </nav>
+
+    <!-- Body -->
+    <div class="prio-modal-body">
+      @if (activeTab() === 'bwm') {
+        <div class="bwm-layout">
+          <div class="bwm-card">
+            <h3>1. Lựa chọn Tiêu chí Tốt nhất (Best) &amp; Kém nhất (Worst)</h3>
+            <p class="hint-text">BWM chỉ yêu cầu 2n - 3 = 5 phép so sánh (giảm một nửa so với AHP).</p>
+
+            <div class="bwm-select-grid">
+              <label class="field-group">
+                <span>Tiêu chí quan trọng nhất (Best - B)</span>
+                <select [(ngModel)]="editableBwm().bestCriterion" (ngModelChange)="onBestOrWorstChanged()">
+                  @for (c of criteria(); track c.code) {
+                    <option [value]="c.code">{{ c.nameVi }} ({{ c.direction === 'Cost' ? 'Chi phí -' : 'Lợi ích +' }})</option>
+                  }
+                </select>
+              </label>
+
+              <label class="field-group">
+                <span>Tiêu chí ít quan trọng nhất (Worst - W)</span>
+                <select [(ngModel)]="editableBwm().worstCriterion" (ngModelChange)="onBestOrWorstChanged()">
+                  @for (c of criteria(); track c.code) {
+                    <option [value]="c.code" [disabled]="c.code === editableBwm().bestCriterion">
+                      {{ c.nameVi }} ({{ c.direction === 'Cost' ? 'Chi phí -' : 'Lợi ích +' }})
+                    </option>
+                  }
+                </select>
+              </label>
+            </div>
+
+            <div class="bwm-matrix-section">
+              <h4>So sánh Best ({{ criterionName(editableBwm().bestCriterion) }}) vượt trội hơn các tiêu chí khác (Thang 1–9)</h4>
+              <div class="comparison-list">
+                @for (c of criteria(); track c.code) {
+                  <div class="comparison-row">
+                    <span class="crit-label">{{ c.nameVi }}</span>
+                    @if (c.code === editableBwm().bestCriterion) {
+                      <span class="fixed-badge">1 (Chính nó)</span>
+                    } @else {
+                      <div class="scale-control">
+                        <input type="range" min="1" max="9" step="1"
+                          [ngModel]="editableBwm().bestToOthers[c.code] || 1"
+                          (ngModelChange)="updateBestToOther(c.code, $event)"
+                          [attr.aria-label]="'Best so với ' + c.nameVi" />
+                        <strong class="scale-value">{{ editableBwm().bestToOthers[c.code] || 1 }}</strong>
+                      </div>
+                    }
+                  </div>
+                }
+              </div>
+            </div>
+
+            <div class="bwm-matrix-section">
+              <h4>So sánh các tiêu chí khác vượt trội hơn Worst ({{ criterionName(editableBwm().worstCriterion) }}) (Thang 1–9)</h4>
+              <div class="comparison-list">
+                @for (c of criteria(); track c.code) {
+                  <div class="comparison-row">
+                    <span class="crit-label">{{ c.nameVi }}</span>
+                    @if (c.code === editableBwm().worstCriterion) {
+                      <span class="fixed-badge">1 (Chính nó)</span>
+                    } @else if (c.code === editableBwm().bestCriterion) {
+                      <span class="fixed-badge">{{ editableBwm().othersToWorst[c.code] || 1 }} (Đồng bộ Best-Worst)</span>
+                    } @else {
+                      <div class="scale-control">
+                        <input type="range" min="1" max="9" step="1"
+                          [ngModel]="editableBwm().othersToWorst[c.code] || 1"
+                          (ngModelChange)="updateOtherToWorst(c.code, $event)"
+                          [attr.aria-label]="c.nameVi + ' so với Worst'" />
+                        <strong class="scale-value">{{ editableBwm().othersToWorst[c.code] || 1 }}</strong>
+                      </div>
+                    }
+                  </div>
+                }
+              </div>
+            </div>
+
+            @if (canManageConfig) {
+              <div class="bwm-actions">
+                <button type="button" class="btn-primary-action" [disabled]="isSavingConfig()" (click)="saveBwmConfig()">
+                  <span class="material-symbols-outlined" aria-hidden="true">save</span>
+                  <span>{{ isSavingConfig() ? 'Đang lưu...' : 'Lưu cấu hình BWM cho dự án' }}</span>
+                </button>
+              </div>
+            }
+          </div>
+
+          <div class="bwm-card">
+            <h3>2. Kết quả giải trọng số Linear BWM</h3>
+            @if (bwmConfig(); as cfg) {
+              <div class="weights-bars">
+                @for (c of criteria(); track c.code) {
+                  <div class="weight-bar-item">
+                    <div class="weight-bar-head">
+                      <span>{{ c.nameVi }}</span>
+                      <span class="font-mono font-bold">{{ formatPercent(cfg.weights[c.code]) }} ({{ cfg.weights[c.code] | number:'1.4-4' }})</span>
+                    </div>
+                    <div class="weight-track">
+                      <div class="weight-fill" [class.is-cost]="c.direction === 'Cost'" [style.width.%]="(cfg.weights[c.code] || 0) * 100"></div>
+                    </div>
+                  </div>
+                }
+              </div>
+
+              <div class="bwm-metrics-box">
+                <div><span>Sai số Minimax (Xi*):</span> <strong class="font-mono">{{ cfg.xiStar | number:'1.4-4' }}</strong></div>
+                <div><span>Input-Based CR^I:</span> <strong class="font-mono">{{ cfg.inputConsistencyRatio | number:'1.4-4' }}</strong></div>
+                <div><span>Thời gian giải LP:</span> <strong class="font-mono">{{ cfg.solveDurationMs }} ms</strong></div>
+              </div>
+
+              <p class="consistency-note" [class.is-warn]="!cfg.isConsistent">
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">{{ cfg.isConsistent ? 'check_circle' : 'error' }}</span>
+                <span>{{ cfg.consistencyNoteVi }}</span>
+              </p>
+            }
+          </div>
+        </div>
+      } @else {
+        <!-- TAB 2: TOPSIS RANKING -->
+        <div class="ranking-toolbar">
+          <div class="scope-group">
+            <label class="inline-label">
+              <span>Phạm vi công việc:</span>
+              <select [ngModel]="selectedScope()" (ngModelChange)="onScopeChange($event)">
+                <option value="all">Tất cả việc chưa hoàn thành</option>
+                <option value="backlog">Chỉ Product Backlog</option>
+                @for (sp of sprints; track sp.id) {
+                  <option [value]="sp.id">{{ sp.name }}</option>
+                }
+                <option value="demo_handcalc">Bộ 4 task mẫu Giải tay (Đối chứng)</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="toolbar-buttons">
+            <button type="button" class="btn-secondary-compact" (click)="showHandCalcDetails.update(v => !v)">
+              <span class="material-symbols-outlined" aria-hidden="true">functions</span>
+              <span>{{ showHandCalcDetails() ? 'Ẩn chi tiết giải tay' : 'Xem chi tiết giải tay (R, V, A+, A-)' }}</span>
+            </button>
+            <button type="button" class="btn-secondary-compact" [disabled]="isRanking() || taskInputs().length === 0" (click)="runRanking()">
+              <span class="material-symbols-outlined" aria-hidden="true">calculate</span>
+              <span>{{ isRanking() ? 'Đang tính...' : 'Tính xếp hạng TOPSIS' }}</span>
+            </button>
+            @if (canApplyToDb()) {
+              <button type="button" class="btn-primary-action" [disabled]="isApplying()" (click)="applyRankingToProject()">
+                <span class="material-symbols-outlined" aria-hidden="true">check_circle</span>
+                <span>{{ isApplying() ? 'Đang áp dụng...' : 'Áp dụng thứ hạng & Ưu tiên' }}</span>
+              </button>
+            }
+          </div>
+        </div>
+
+        @if (bwmConfig(); as cfg) {
+          <div class="weights-strip">
+            <span class="strip-title">Trọng số BWM đang áp dụng:</span>
+            @for (c of criteria(); track c.code) {
+              <span class="weight-chip">{{ c.nameVi }}: <strong>{{ formatPercent(cfg.weights[c.code]) }}</strong></span>
+            }
+          </div>
+        }
+
+        @if (isLoading()) {
+          <div class="empty-state">Đang tải danh sách công việc...</div>
+        } @else if (taskInputs().length === 0) {
+          <div class="empty-state">
+            Chưa có công việc nào trong phạm vi đã chọn. Hãy chọn phạm vi khác hoặc nhấn <strong>"Nạp mẫu Giải tay"</strong> ở góc trên để xem minh họa.
+          </div>
+        } @else {
+          <!-- Editable Criteria Matrix -->
+          <div class="table-scroll">
+            <table class="prio-table">
+              <thead>
+                <tr>
+                  <th>Hạng</th>
+                  <th>Công việc</th>
+                  <th>C1 Giá trị (+)</th>
+                  <th>C2 Cấp bách (+)</th>
+                  <th>C3 Giảm rủi ro (+)</th>
+                  <th>C4 Story Points (-)</th>
+                  <th>TOPSIS P_i</th>
+                  <th>S+ / S-</th>
+                  <th>Ưu tiên mới</th>
+                  <th>WSJF Rank</th>
+                </tr>
+              </thead>
+              <tbody>
+                @if (rankingResult(); as res) {
+                  @for (row of res.rankedTasks; track row.taskId) {
+                    <tr>
+                      <td class="rank-cell"><span class="rank-pill">#{{ row.rank }}</span></td>
+                      <td class="title-cell">
+                        @if (row.issueKey) { <span class="issue-key">{{ row.issueKey }}</span> }
+                        <span>{{ row.title }}</span>
+                      </td>
+                      @for (inp of taskInputs(); track inp.taskId) {
+                        @if (inp.taskId === row.taskId) {
+                          <td>
+                            <select class="fib-select" [(ngModel)]="inp.businessValue" (ngModelChange)="runRanking()" aria-label="Giá trị nghiệp vụ">
+                              @for (f of fibonacciOptions; track f) { <option [ngValue]="f">{{ f }}</option> }
+                            </select>
+                          </td>
+                          <td>
+                            <select class="fib-select" [(ngModel)]="inp.timeCriticality" (ngModelChange)="runRanking()" aria-label="Tính cấp bách">
+                              @for (f of fibonacciOptions; track f) { <option [ngValue]="f">{{ f }}</option> }
+                            </select>
+                          </td>
+                          <td>
+                            <select class="fib-select" [(ngModel)]="inp.riskReduction" (ngModelChange)="runRanking()" aria-label="Giảm thiểu rủi ro">
+                              @for (f of fibonacciOptions; track f) { <option [ngValue]="f">{{ f }}</option> }
+                            </select>
+                          </td>
+                          <td>
+                            <select class="fib-select" [(ngModel)]="inp.storyPoints" (ngModelChange)="runRanking()" aria-label="Story Points">
+                              @for (f of fibonacciOptions; track f) { <option [ngValue]="f">{{ f }}</option> }
+                            </select>
+                          </td>
+                        }
+                      }
+                      <td class="font-mono font-bold text-indigo-700">{{ row.topsisScore | number:'1.4-4' }}</td>
+                      <td class="font-mono text-xs text-slate-500">{{ row.distanceToIdealBest | number:'1.4-4' }} / {{ row.distanceToIdealWorst | number:'1.4-4' }}</td>
+                      <td><span class="prio-badge" [ngClass]="getPriorityClass(row.mappedPriorityLabel)">{{ row.mappedPriorityLabel }}</span></td>
+                      <td class="font-mono text-xs">#{{ row.wsjfRank }} ({{ row.wsjfScore | number:'1.2-2' }})</td>
+                    </tr>
+                  }
+                }
+              </tbody>
+            </table>
+          </div>
+
+          @if (rankingResult()?.stabilityCheck; as stab) {
+            <div class="stability-banner">
+              <span class="material-symbols-outlined text-primary" aria-hidden="true">analytics</span>
+              <div>
+                <strong>Kiểm chứng độ ổn định khi nhiễu Story Point (+1 bậc Fibonacci):</strong>
+                <span>{{ stab.summaryVi }}</span>
+              </div>
+            </div>
+          }
+
+          @if (showHandCalcDetails() && rankingResult(); as res) {
+            <div class="handcalc-panel">
+              <h4>Chi tiết ma trận chuẩn hóa Vector (R), ma trận có trọng số (V) và cực lý tưởng (A+, A-)</h4>
+              <div class="ideal-summary">
+                <div>
+                  <strong>Chuẩn cột ||C_j||:</strong>
+                  <span class="font-mono">
+                    C1={{ res.columnNorms['BusinessValue'] | number:'1.4-4' }},
+                    C2={{ res.columnNorms['TimeCriticality'] | number:'1.4-4' }},
+                    C3={{ res.columnNorms['RiskReduction'] | number:'1.4-4' }},
+                    C4={{ res.columnNorms['StoryPoints'] | number:'1.4-4' }}
+                  </span>
+                </div>
+                <div>
+                  <strong>A+ (Lý tưởng Tốt):</strong>
+                  <span class="font-mono">
+                    [{{ res.idealBest['BusinessValue'] | number:'1.4-4' }},
+                     {{ res.idealBest['TimeCriticality'] | number:'1.4-4' }},
+                     {{ res.idealBest['RiskReduction'] | number:'1.4-4' }},
+                     {{ res.idealBest['StoryPoints'] | number:'1.4-4' }}]
+                  </span>
+                </div>
+                <div>
+                  <strong>A- (Lý tưởng Xấu):</strong>
+                  <span class="font-mono">
+                    [{{ res.idealWorst['BusinessValue'] | number:'1.4-4' }},
+                     {{ res.idealWorst['TimeCriticality'] | number:'1.4-4' }},
+                     {{ res.idealWorst['RiskReduction'] | number:'1.4-4' }},
+                     {{ res.idealWorst['StoryPoints'] | number:'1.4-4' }}]
+                  </span>
+                </div>
+              </div>
+
+              <div class="table-scroll">
+                <table class="prio-table compact-table">
+                  <thead>
+                    <tr>
+                      <th>Task</th>
+                      <th>C1 (r &rarr; v)</th>
+                      <th>C2 (r &rarr; v)</th>
+                      <th>C3 (r &rarr; v)</th>
+                      <th>C4 (r &rarr; v)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (row of res.rankedTasks; track row.taskId) {
+                      <tr>
+                        <td class="font-semibold">{{ row.issueKey || row.taskId }}</td>
+                        <td class="font-mono">{{ row.breakdown['BusinessValue']?.normalizedR | number:'1.4-4' }} &rarr; {{ row.breakdown['BusinessValue']?.weightedV | number:'1.4-4' }}</td>
+                        <td class="font-mono">{{ row.breakdown['TimeCriticality']?.normalizedR | number:'1.4-4' }} &rarr; {{ row.breakdown['TimeCriticality']?.weightedV | number:'1.4-4' }}</td>
+                        <td class="font-mono">{{ row.breakdown['RiskReduction']?.normalizedR | number:'1.4-4' }} &rarr; {{ row.breakdown['RiskReduction']?.weightedV | number:'1.4-4' }}</td>
+                        <td class="font-mono">{{ row.breakdown['StoryPoints']?.normalizedR | number:'1.4-4' }} &rarr; {{ row.breakdown['StoryPoints']?.weightedV | number:'1.4-4' }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          }
+        }
+      }
+    </div>
+  </section>
+</div>

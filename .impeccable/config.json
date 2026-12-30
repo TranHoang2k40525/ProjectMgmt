@@ -1,0 +1,26 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "broken-image",
+        "value": "*",
+        "files": [
+          "frontend/projectmgmt-web/src/app/features/backlog/components/ai-decompose-modal/ai-decompose-modal.html"
+        ],
+        "createdAt": "2026-12-09T05:36:06.814Z",
+        "reason": "Agent verified both Angular [src] bindings are inside @if(getMemberAvatar(...)) guards; no empty or placeholder source is rendered"
+      },
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "frontend/projectmgmt-web/src/app/features/spec-hub/spec-hub-page.ts"
+        ],
+        "createdAt": "2026-12-09T05:45:14.733Z",
+        "reason": "Agent verified line 1124 renders semantic Markdown blockquotes, not card accent borders; the exact style already exists in HEAD and is unchanged in this session"
+      }
+    ]
+  }
+}

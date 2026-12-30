@@ -17,6 +17,9 @@ describe('Project API integration and state', () => {
   const api = environment.apiBaseUrl;
 
   beforeEach(() => {
+    TestBed.resetTestingModule();
+    localStorage.clear();
+    sessionStorage.clear();
     TestBed.configureTestingModule({ providers: [
       provideHttpClient(withInterceptors([errorInterceptor])), provideHttpClientTesting()
     ] });
@@ -40,6 +43,8 @@ describe('Project API integration and state', () => {
     http.expectOne(`${api}/projects/aa/workspace`).flush({ workItems: [{ ...task, title: 'Edited while creating', issueKey: 'AA-1' }], sprints: [], epics: [], statuses: [] });
     http.expectOne(`${api}/projects/aa/members`).flush({ members: [] });
     http.expectOne(`${api}/projects/aa/issue-types`).flush([]);
+    http.expectOne(`${api}/projects/aa/priorities`).flush([]);
+    http.expectOne(`${api}/projects/aa/boards`).flush([]);
     expect(service.workItems()[0].issueKey).toBe('AA-1');
     expect(service.workItems()[0].title).toBe('Edited while creating');
   });
@@ -53,6 +58,8 @@ describe('Project API integration and state', () => {
     http.expectOne(`${api}/projects/aa/workspace`).flush({ workItems: [], sprints: [], epics: [], statuses: [] });
     http.expectOne(`${api}/projects/aa/members`).flush({ members: [] });
     http.expectOne(`${api}/projects/aa/issue-types`).flush([]);
+    http.expectOne(`${api}/projects/aa/priorities`).flush([]);
+    http.expectOne(`${api}/projects/aa/boards`).flush([]);
     expect(service.pendingSaves()).toBe(0);
     expect(service.saveError()).toBeTruthy();
     expect(service.workItems()).toEqual([]);
@@ -173,9 +180,37 @@ describe('Project API integration and state', () => {
     const before = service.projectStatuses();
     service.applyWorkflowTemplateToProject('aa', 'agile-qa').subscribe({ error: () => {} });
     const req = http.expectOne(`${api}/projects/aa/workflow/template`);
-    expect(req.request.body).toEqual({ templateId: 'agile-qa' });
+    expect(req.request.body).toEqual({ templateId: 'agile-qa', templateName: 'Agile + QA' });
+    expect(localStorage.getItem('projectmgmt.workflow-template.aa')).toBeNull();
     req.flush({}, { status: 403, statusText: 'Forbidden' });
     expect(service.projectStatuses()).toEqual(before);
+    expect(localStorage.getItem('projectmgmt.workflow-template.aa')).toBeNull();
+    expect(sessionStorage.getItem('projectmgmt.workflow-template.aa')).toBeNull();
+  });
+
+  it('keeps the active project unchanged when another project finishes applying a workflow', () => {
+    service.allProjectsList.set([project('aa'), project('bb')]);
+    service.currentProject.set(project('aa'));
+    const before = service.projectStatuses();
+    service.applyWorkflowTemplateToProject('bb', 'kanban-simple').subscribe();
+    http.expectOne(`${api}/projects/bb/workflow/template`).flush([]);
+    expect(service.currentProject()).toEqual(project('aa'));
+    expect(service.projectStatuses()).toEqual(before);
+    expect(service.allProjectsList().find(item => item.id === 'bb')?.managementType).toBe('Kanban');
+    expect(localStorage.getItem('projectmgmt.workflow-template.bb')).toBe('kanban-simple');
+    http.expectNone(`${api}/projects/bb/workspace`);
+  });
+
+  it('orders workflow statuses by orderIndex and detects custom Done status metadata', () => {
+    service.projectStatuses.set([
+      { id: '3', name: 'Phát hành', category: 'Done', isInitial: false, isDone: true, orderIndex: 3 },
+      { id: '1', name: 'Mới tạo', category: 'ToDo', isInitial: true, isDone: false, orderIndex: 1 },
+      { id: '2', name: 'Kiểm thử', category: 'InProgress', isInitial: false, isActiveWork: true, orderIndex: 2 }
+    ]);
+
+    expect(service.orderedStatuses().map(s => s.name)).toEqual(['Mới tạo', 'Kiểm thử', 'Phát hành']);
+    expect(service.isDoneStatusName('Phát hành')).toBe(true);
+    expect(service.isDoneStatusName('Kiểm thử')).toBe(false);
   });
 
 });

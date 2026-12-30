@@ -46,5 +46,7 @@ public class RoleConfiguration : IEntityTypeConfiguration<Role>
             .HasColumnType("varchar(255)");
 
         builder.HasIndex(entity => entity.Name, "UQ_Role_Name").IsUnique();
+        builder.Property(entity => entity.IsActive).HasDefaultValue(true);
+        builder.Property(entity => entity.IsPreset).HasDefaultValue(false);
     }
 }

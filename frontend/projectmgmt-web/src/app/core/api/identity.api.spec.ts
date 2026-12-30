@@ -11,6 +11,7 @@ describe('IdentityApi', () => {
   const baseUrl = `${environment.apiBaseUrl}`;
 
   beforeEach(() => {
+    TestBed.resetTestingModule();
     TestBed.configureTestingModule({
       providers: [provideHttpClient(), provideHttpClientTesting()]
     });

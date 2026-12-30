@@ -1,0 +1,13 @@
+{
+  "history": [
+    { "taskId": "H1", "issueKey": "H1", "title": "Đăng nhập bằng email", "description": null, "issueType": "Story", "acceptanceCriteriaCount": 0, "subtaskCount": 0, "storyPoints": 3 },
+    { "taskId": "H2", "issueKey": "H2", "title": "Đăng nhập bằng Google", "description": null, "issueType": "Story", "acceptanceCriteriaCount": 0, "subtaskCount": 0, "storyPoints": 5 },
+    { "taskId": "H3", "issueKey": "H3", "title": "Xuất báo cáo Excel", "description": null, "issueType": "Story", "acceptanceCriteriaCount": 0, "subtaskCount": 0, "storyPoints": 8 },
+    { "taskId": "H4", "issueKey": "H4", "title": "Quên mật khẩu qua email", "description": null, "issueType": "Story", "acceptanceCriteriaCount": 0, "subtaskCount": 0, "storyPoints": 3 },
+    { "taskId": "H5", "issueKey": "H5", "title": "Thanh toán VNPay", "description": null, "issueType": "Story", "acceptanceCriteriaCount": 0, "subtaskCount": 0, "storyPoints": 13 }
+  ],
+  "tasks": [
+    { "taskId": "Q", "title": "Đăng nhập bằng Google và email", "description": null, "issueType": "Story", "acceptanceCriteriaCount": 0, "subtaskCount": 0, "llmStoryPoints": 8 }
+  ],
+  "options": { "minHistoryForKnn": 5, "minHistoryForLightGbm": 200, "minSimilarity": 0.60, "k": 5 }
+}
