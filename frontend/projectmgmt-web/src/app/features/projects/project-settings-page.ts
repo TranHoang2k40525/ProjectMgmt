@@ -71,7 +71,7 @@ export type ProjectSettingsTab = 'general' | 'issue-types' | 'labels' | 'priorit
           class="tab-item"
         >
           <span class="material-symbols-outlined text-[18px]">category</span>
-          <span>Loại công việc (Issue Types)</span>
+          <span>Loại công việc</span>
         </button>
         <button
           type="button"
@@ -80,7 +80,7 @@ export type ProjectSettingsTab = 'general' | 'issue-types' | 'labels' | 'priorit
           class="tab-item"
         >
           <span class="material-symbols-outlined text-[18px]">label</span>
-          <span>Quản lý Nhãn (Labels)</span>
+          <span>Nhãn</span>
         </button>
         <button
           type="button"
@@ -89,7 +89,7 @@ export type ProjectSettingsTab = 'general' | 'issue-types' | 'labels' | 'priorit
           class="tab-item"
         >
           <span class="material-symbols-outlined text-[18px]">flag</span>
-          <span>Mức độ ưu tiên (Priorities)</span>
+          <span>Độ ưu tiên</span>
         </button>
         <button
           type="button"
@@ -98,7 +98,16 @@ export type ProjectSettingsTab = 'general' | 'issue-types' | 'labels' | 'priorit
           class="tab-item"
         >
           <span class="material-symbols-outlined text-[18px]">sync_alt</span>
-          <span>Cấu hình Workflow &amp; Board</span>
+          <span>Workflow</span>
+        </button>
+        <button
+          type="button"
+          (click)="selectTab('board')"
+          [class.active]="activeTab() === 'board'"
+          class="tab-item"
+        >
+          <span class="material-symbols-outlined text-[18px]">view_kanban</span>
+          <span>Board &amp; WIP</span>
         </button>
         }
         <button
@@ -108,7 +117,7 @@ export type ProjectSettingsTab = 'general' | 'issue-types' | 'labels' | 'priorit
           class="tab-item"
         >
           <span class="material-symbols-outlined text-[18px]">badge</span>
-          <span>Thành viên &amp; Phân quyền</span>
+          <span>Thành viên</span>
         </button>
       </div>
 
@@ -696,12 +705,11 @@ export type ProjectSettingsTab = 'general' | 'issue-types' | 'labels' | 'priorit
     }
     .settings-tabs {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       gap: 0.25rem;
       border-bottom: 2px solid #e2e8f0;
       margin: 1.5rem 0 1.75rem 0;
-      overflow-x: auto;
-      scrollbar-width: none;
     }
     .settings-tabs::-webkit-scrollbar {
       display: none;
@@ -1016,7 +1024,9 @@ export class ProjectSettingsPage implements OnInit {
     const urlPath = this.router.url;
     if (routeDataTab) {
       this.activeTab.set(!this.canManageProject() && routeDataTab !== 'members' ? 'members' : routeDataTab);
-    } else if (urlPath.includes('/workflow') || urlPath.includes('/board')) {
+    } else if (urlPath.includes('/board')) {
+      this.activeTab.set(this.canManageProject() ? 'board' : 'members');
+    } else if (urlPath.includes('/workflow')) {
       this.activeTab.set(this.canManageProject() ? 'workflow' : 'members');
     } else if (urlPath.includes('/members')) {
       this.activeTab.set('members');
@@ -1026,10 +1036,8 @@ export class ProjectSettingsPage implements OnInit {
 
     this.route.queryParamMap.subscribe(q => {
       const tab = q.get('tab') as ProjectSettingsTab | null;
-      if (tab === 'issue-types' || tab === 'labels' || tab === 'priorities' || tab === 'general' || tab === 'workflow' || tab === 'members') {
+      if (tab === 'issue-types' || tab === 'labels' || tab === 'priorities' || tab === 'general' || tab === 'workflow' || tab === 'board' || tab === 'members') {
         this.activeTab.set(!this.canManageProject() && tab !== 'members' ? 'members' : tab);
-      } else if (tab === 'board') {
-        this.activeTab.set(this.canManageProject() ? 'workflow' : 'members');
       } else if (!this.route.snapshot.data['tab'] && !this.router.url.includes('/workflow') && !this.router.url.includes('/board') && !this.router.url.includes('/members')) {
         this.activeTab.set(this.canManageProject() ? 'general' : 'members');
       }
